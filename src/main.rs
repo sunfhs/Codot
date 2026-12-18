@@ -1,9 +1,12 @@
 #![windows_subsystem = "windows"]
 
+mod anti_local;
+mod desktop;
 mod diagnose;
 mod localization;
 mod models;
 mod native_interop;
+mod panel_state;
 mod poller;
 mod provider_icons;
 mod provider_poll;

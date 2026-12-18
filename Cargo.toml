@@ -1,6 +1,6 @@
 [package]
 name = "codex-usage"
-version = "1.1.0"
+version = "2.0.0-beta.6"
 edition = "2021"
 license = "MIT"
 description = "Compact transparent Windows taskbar monitor for Codex quota"
@@ -38,7 +38,7 @@ features = [
     "Win32_System_LibraryLoader",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
-    "Win32_UI_Accessibility",
+    "Win32_UI_Accessibility","Win32_System_Com","Win32_System_Variant","Win32_System_Ole",
     "Win32_UI_Controls",
     "Win32_System_Registry",
     "Win32_System_Threading",

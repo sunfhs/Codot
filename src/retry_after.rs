@@ -13,6 +13,9 @@ pub fn delay_ms(value: &str, now: SystemTime) -> Option<u32> {
             .as_millis()
             .min(u64::MAX as u128) as u64
     };
+    if millis == 0 {
+        return None;
+    }
     Some(millis.clamp(1000, u32::MAX as u64) as u32)
 }
 
@@ -32,8 +35,8 @@ mod tests {
             ),
             Some(90_000)
         );
-        assert_eq!(delay_ms("Wed, 21 Oct 2015 07:28:00 GMT", date), Some(1000));
-        assert_eq!(delay_ms("0", date), Some(1000));
+        assert_eq!(delay_ms("Wed, 21 Oct 2015 07:28:00 GMT", date), None);
+        assert_eq!(delay_ms("0", date), None);
         assert_eq!(delay_ms("18446744073709551615", date), Some(u32::MAX));
         for invalid in ["", "-1", "1.5", "tomorrow", "999999999999999999999999999"] {
             assert_eq!(delay_ms(invalid, date), None);
