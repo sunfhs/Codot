@@ -636,7 +636,7 @@ impl Canvas {
             0,
             280,
             44,
-            v.lang.text("其他额度", "Other limits", "その他の利用枠"),
+            &format!("{} · {}", v.lang.text("其他额度", "Other limits", "その他の利用枠"), quota_label(v.lang, v.prefs.show_used)),
             2,
             self.fg,
             DT_LEFT,
@@ -647,8 +647,8 @@ impl Canvas {
             let expired = section.resets_at.is_some_and(|t| t <= SystemTime::now());
             let pct = section
                 .percentage
-                .filter(|_| !expired)
-                .map(|v| poller::display_percent(poller::remaining_percentage(v)));
+                .filter(|p| !expired && p.is_finite())
+                .map(|p| poller::display_percent(poller::quota_percent(p, v.prefs.show_used)));
             self.text(56, y, 216, 20, label, 1, self.fg, DT_LEFT);
             self.text(
                 56,
@@ -932,10 +932,7 @@ impl Canvas {
                     let expired = data.window_expired(usize::from(window == Window::Week), now);
                     Some(Row {
                         window,
-                        remaining: section
-                            .percentage
-                            .filter(|_| !expired)
-                            .map(|p| poller::display_percent(poller::remaining_percentage(p))),
+                        used: section.percentage.filter(|p| !expired && p.is_finite()),
                         reset_unix: section
                             .resets_at
                             .and_then(|r| r.duration_since(UNIX_EPOCH).ok())
@@ -973,7 +970,9 @@ impl Canvas {
                             })
                             .unwrap_or_else(|| "—".into())
                     };
-                    let fill = match r.remaining {
+                    let remaining = r.used.map(|p| poller::display_percent(poller::remaining_percentage(p)));
+                    let shown = r.used.map(|p| poller::quota_percent(p, v.prefs.show_used));
+                    let fill = match remaining {
                         Some(0..=5) => self.critical,
                         Some(6..=20) => self.warning,
                         _ => color,
@@ -989,11 +988,11 @@ impl Canvas {
                         DT_LEFT,
                     );
                     self.fill(86, yy + 8, 154, 4, self.track, 2);
-                    if let Some(n) = r.remaining {
+                    if let Some(n) = shown {
                         self.fill(
                             86,
                             yy + 8,
-                            (154 * n as i32 + 50) / 100,
+                            (1.54 * n).round() as i32,
                             4,
                             if it.stale { self.quiet } else { fill },
                             2,
@@ -1004,13 +1003,13 @@ impl Canvas {
                         yy,
                         46,
                         20,
-                        &r.remaining
-                            .map(|n| format!("{n}%"))
+                        &shown
+                            .map(|n| format!("{}%", poller::display_percent(n)))
                             .unwrap_or_else(|| "—".into()),
                         1,
                         if it.stale {
                             self.quiet
-                        } else if r.remaining.is_some_and(|n| n <= 20) {
+                        } else if remaining.is_some_and(|n| n <= 20) {
                             fill
                         } else {
                             self.fg
@@ -1131,7 +1130,7 @@ impl Canvas {
             y,
             if count > 0 { 150 } else { 250 },
             48,
-            &msg,
+            &format!("{} · {msg}", quota_label(l, v.prefs.show_used)),
             0,
             self.muted,
             DT_LEFT,

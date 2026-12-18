@@ -629,13 +629,12 @@ fn is_leap(y: u64) -> bool {
 
 /// Codex leaves absent windows as default sections. Its reported windows
 /// include a reset timestamp, including windows with zero usage.
-pub fn format_codex_line(
-    section: &UsageSection,
-    strings: Strings,
-    compact_display: bool,
-    window: UsageWindowKind,
-) -> String {
-    format_line(section, strings, compact_display, window)
+pub fn quota_percent(used: f64, show_used: bool) -> f64 {
+    if show_used {
+        used.clamp(0.0, 100.0)
+    } else {
+        remaining_percentage(used)
+    }
 }
 
 /// Format a usage section for the compact taskbar display.
@@ -643,16 +642,19 @@ pub fn format_line(
     section: &UsageSection,
     strings: Strings,
     compact_display: bool,
+    show_used: bool,
     window: UsageWindowKind,
 ) -> String {
     let Some(used) = section.percentage.filter(|v| v.is_finite()) else {
         return "--".into();
     };
+    let value = quota_percent(used, show_used);
     if compact_display {
-        return format_compact_line(used, section.resets_at, window);
+        let reset = section.resets_at.and_then(native_interop::system_time_to_local);
+        return format_compact_values(value, reset, window);
     }
 
-    let pct = format!("{}%", display_percent(used));
+    let pct = format!("{}%", display_percent(value));
     let cd = format_countdown(section.resets_at, strings);
     if cd.is_empty() {
         pct
@@ -671,31 +673,21 @@ pub fn display_percent(value: f64) -> u8 {
     }
 }
 
-fn format_compact_line(
-    used: f64,
-    resets_at: Option<SystemTime>,
-    window: UsageWindowKind,
-) -> String {
-    let remaining = remaining_percentage(used);
-    let reset = resets_at.and_then(native_interop::system_time_to_local);
-    format_compact_values(remaining, reset, window)
-}
-
 fn format_compact_values(
-    remaining: f64,
+    value: f64,
     reset: Option<windows::Win32::Foundation::SYSTEMTIME>,
     window: UsageWindowKind,
 ) -> String {
-    let remaining = display_percent(remaining);
+    let value = display_percent(value);
     let Some(reset) = reset else {
-        return format!("{remaining}%");
+        return format!("{value}%");
     };
     match window {
         UsageWindowKind::Session => {
-            format!("{remaining}%  {:02}:{:02}", reset.wHour, reset.wMinute)
+            format!("{value}%  {:02}:{:02}", reset.wHour, reset.wMinute)
         }
         UsageWindowKind::Weekly => {
-            format!("{remaining}%  {:02}/{:02}", reset.wMonth, reset.wDay)
+            format!("{value}%  {:02}/{:02}", reset.wMonth, reset.wDay)
         }
     }
 }
@@ -831,11 +823,11 @@ mod tests {
         .unwrap();
         let strings = crate::localization::LanguageId::SimplifiedChinese.strings();
         assert_eq!(
-            format_line(&data.session, strings, true, UsageWindowKind::Session),
+            format_line(&data.session, strings, true, false, UsageWindowKind::Session),
             "--"
         );
         assert_eq!(
-            format_line(&data.weekly, strings, true, UsageWindowKind::Weekly),
+            format_line(&data.weekly, strings, true, false, UsageWindowKind::Weekly),
             "100%"
         );
         assert!(claude_usage_from_response(serde_json::from_str("{}").unwrap()).is_none());
@@ -891,10 +883,11 @@ mod tests {
             crate::localization::LanguageId::English,
         ] {
             assert_eq!(
-                format_codex_line(
+                format_line(
                     &usage.session,
                     language.strings(),
                     language == crate::localization::LanguageId::SimplifiedChinese,
+                    false,
                     UsageWindowKind::Session,
                 ),
                 "--"
@@ -944,11 +937,11 @@ mod tests {
         let usage = codex_usage_from_response(response).unwrap();
         let strings = crate::localization::LanguageId::SimplifiedChinese.strings();
         assert!(
-            format_codex_line(&usage.session, strings, true, UsageWindowKind::Session)
+            format_line(&usage.session, strings, true, false, UsageWindowKind::Session)
                 .starts_with("100%")
         );
         assert_eq!(
-            format_codex_line(&usage.weekly, strings, true, UsageWindowKind::Weekly),
+            format_line(&usage.weekly, strings, true, false, UsageWindowKind::Weekly),
             "--"
         );
     }
@@ -982,6 +975,21 @@ mod tests {
     }
 
     #[test]
+    fn quota_direction_applies_to_text_and_bars_without_changing_source() {
+        let strings = crate::localization::LanguageId::SimplifiedChinese.strings();
+        for (used, left, spent) in [(0., "100%", "0%"), (30., "70%", "30%"),
+                                    (99.6, "1%", "99%"), (100., "0%", "100%")] {
+            let section = UsageSection { percentage: Some(used), resets_at: None };
+            for (mode, expected) in [(false, left), (true, spent)] {
+                assert_eq!(format_line(&section, strings, true, mode, UsageWindowKind::Weekly), expected);
+                assert_eq!(quota_percent(used, mode), if mode { used } else { 100. - used });
+            }
+        }
+        let missing = UsageSection { percentage: None, resets_at: None };
+        assert_eq!(format_line(&missing, strings, true, true, UsageWindowKind::Session), "--");
+    }
+
+    #[test]
     fn compact_languages_keep_remaining_percentages() {
         use crate::localization::LanguageId;
         let section = UsageSection {
@@ -994,10 +1002,11 @@ mod tests {
             LanguageId::English,
         ] {
             assert_eq!(
-                format_codex_line(
+                format_line(
                     &section,
                     language.strings(),
                     language.compact_quota(),
+                    false,
                     UsageWindowKind::Session
                 ),
                 "70%"
@@ -1015,7 +1024,7 @@ mod tests {
             resets_at: None,
         };
         assert_eq!(
-            format_line(&section, strings, true, UsageWindowKind::Session),
+            format_line(&section, strings, true, false, UsageWindowKind::Session),
             "70%"
         );
         let session_reset = windows::Win32::Foundation::SYSTEMTIME {
