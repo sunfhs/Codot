@@ -31,6 +31,10 @@ pub struct Panel {
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct Preferences {
     pub panel: Panel,
+    #[serde(default = "full_size")]
+    pub scale: u32,
+    #[serde(default)]
+    pub aliases: [String; 4],
     pub codex: bool,
     pub claude: bool,
     #[serde(default)]
@@ -38,9 +42,36 @@ pub struct Preferences {
     #[serde(default)]
     pub muse: bool,
 }
+fn full_size() -> u32 {
+    100
+}
 impl Preferences {
+    pub fn alias<'a>(&'a self, k: Service, fallback: &'a str) -> &'a str {
+        let value = self.aliases[k.poll_index()].trim();
+        if value.is_empty() {
+            fallback
+        } else {
+            value
+        }
+    }
+    pub fn rename(&mut self, k: Service, text: &str) -> bool {
+        let value = text
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(18)
+            .collect::<String>();
+        let target = &mut self.aliases[k.poll_index()];
+        if *target == value {
+            return false;
+        }
+        *target = value;
+        true
+    }
     pub fn new(claude: bool, codex: bool) -> Self {
         let mut prefs = Self {
+            scale: 100,
+            aliases: Default::default(),
             panel: Panel {
                 rows: DEFAULT_ORDER,
                 pinned: Codex,
@@ -54,6 +85,7 @@ impl Preferences {
         prefs
     }
     pub fn normalize(&mut self) {
+        self.scale = self.scale.clamp(50, 100);
         if !self.mask().contains(&true) {
             self.codex = true;
         }
@@ -173,6 +205,22 @@ pub fn display_rows(short: Option<Row>, week: Option<Row>) -> Vec<Row> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn aliases_and_scale_follow_identity() {
+        let mut p = Preferences::new(true, true);
+        p.rename(Claude, "  Work  ");
+        p.scale = 75;
+        p.reorder(Claude, 0);
+        let mut restored: Preferences =
+            serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(restored.alias(Claude, "default"), "Work");
+        assert_eq!(restored.scale, 75);
+        restored.rename(Claude, " ");
+        assert_eq!(restored.alias(Claude, "default"), "default");
+        restored.scale = 40;
+        restored.normalize();
+        assert_eq!(restored.scale, 50);
+    }
     #[test]
     fn settings_roundtrip_keeps_hidden_slots_and_selection() {
         let mut p = Preferences::new(true, true);

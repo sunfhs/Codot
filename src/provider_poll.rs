@@ -257,6 +257,7 @@ impl Monitor {
                         && old.weekly.percentage == data.weekly.percentage
                         && old.weekly_label == data.weekly_label
                         && old.balance == data.balance
+                        && old.balance_used == data.balance_used
                     {
                         data.observed_at = old.observed_at;
                         data.weekly.resets_at = old.weekly.resets_at;

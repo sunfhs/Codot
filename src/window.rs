@@ -182,12 +182,19 @@ const TASKBAR_WATCH_INTERVAL_SECS: u64 = 2;
 static SUPPRESS_TRAY_REPOSITION_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// Current system DPI (96 = 100% scaling, 144 = 150%, 192 = 200%, etc.)
+static TASKBAR_SCALE: AtomicU32 = AtomicU32::new(100);
 static CURRENT_DPI: AtomicU32 = AtomicU32::new(96);
 
 /// Keep the reference 13 px face legible at 100% DPI. The previous half-scale assumed a 2x screen.
 fn sc(px: i32) -> i32 {
-    let dpi = CURRENT_DPI.load(Ordering::Relaxed);
-    (px as f64 * (dpi as f64 / 192.0).max(1.0)).round() as i32
+    scaled(
+        px,
+        CURRENT_DPI.load(Ordering::Relaxed),
+        TASKBAR_SCALE.load(Ordering::Relaxed),
+    )
+}
+fn scaled(px: i32, dpi: u32, scale: u32) -> i32 {
+    (px as f64 * (dpi as f64 / 192.0).max(1.0) * scale as f64 / 100.).round() as i32
 }
 
 /// Re-query the monitor DPI for our window and update the cached value.
@@ -1092,6 +1099,23 @@ fn effective_poll_interval(state: &AppState) -> u32 {
         .delay_ms(Instant::now(), state.poll_interval_ms)
 }
 
+fn muse_extra(s: &AppState) -> Option<(f64, String)> {
+    if s.prefs.panel.pinned != Service::Muse {
+        return None;
+    }
+    let d = s.monitor.services[Service::Muse.poll_index()]
+        .data
+        .as_ref()?;
+    let used = d.balance_used?;
+    Some((
+        used,
+        format!(
+            "{}%  {}",
+            poller::display_percent(100. - used),
+            d.balance.as_deref()?
+        ),
+    ))
+}
 fn weekly_only(s: &AppState) -> bool {
     matches!(s.prefs.panel.pinned, Service::Antigravity | Service::Muse)
 }
@@ -1994,6 +2018,7 @@ pub fn run() {
             Preferences::new(settings.show_claude_code || fresh, settings.show_codex)
         });
         prefs.normalize();
+        TASKBAR_SCALE.store(prefs.scale, Ordering::Relaxed);
         settings.show_claude_code = prefs.panel.pinned == Service::Claude;
         settings.show_codex = prefs.panel.pinned == Service::Codex;
         settings.show_antigravity = prefs.panel.pinned == Service::Antigravity;
@@ -2185,6 +2210,9 @@ pub fn run() {
         // Message loop
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {
+            if flyout::editor_key(&msg) {
+                continue;
+            }
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -2240,6 +2268,7 @@ fn update_quota_tooltips() {
                     Instant::now(),
                     s.language,
                 );
+                let name = s.prefs.alias(s.prefs.panel.pinned, name);
                 let mut text = format!("{name}\n{description}");
                 if let Some(d) = s.monitor.services[id].data.as_ref() {
                     if let Some(t) = d.observed_at.and_then(native_interop::system_time_to_local) {
@@ -2331,14 +2360,14 @@ fn render_layered() {
                 s.codex_session_text.clone(),
                 s.codex_weekly_percent,
                 s.codex_weekly_text.clone(),
-                s.antigravity_session_percent,
-                s.antigravity_session_text.clone(),
+                muse_extra(s).map_or(0., |v| v.0),
+                muse_extra(s).map_or_else(|| "--".into(), |v| v.1),
                 weekly_display(s).0,
                 weekly_display(s).1,
                 s.show_claude_code,
                 s.show_codex,
                 weekly_only(s),
-                !weekly_only(s) && s.show_session_window,
+                muse_extra(s).is_some() || (!weekly_only(s) && s.show_session_window),
                 weekly_only(s) || s.show_weekly_window,
             ),
             None => return,
@@ -2597,7 +2626,11 @@ fn paint_content(
                 is_dark,
                 appearance,
                 text_color,
-                strings.session_window,
+                if show_antigravity {
+                    "+"
+                } else {
+                    strings.session_window
+                },
                 session_pct,
                 session_text,
                 codex_session_pct,
@@ -3490,6 +3523,17 @@ unsafe extern "system" fn wnd_proc(
         WM_COMMAND => {
             let id = wparam.0 as u16;
             match id {
+                650..=660 => {
+                    let scale = 50 + u32::from(id - 650) * 5;
+                    if let Some(s) = lock_state().as_mut() {
+                        s.prefs.scale = scale;
+                    }
+                    TASKBAR_SCALE.store(scale, Ordering::Relaxed);
+                    save_state_settings();
+                    position_at_taskbar();
+                    render_layered();
+                    flyout::refresh();
+                }
                 1 => request_poll(SendHwnd::from_hwnd(hwnd), true),
                 IDM_VERSION_ACTION => {
                     let (install_channel, release) = {
@@ -4125,6 +4169,21 @@ fn show_context_menu(hwnd: HWND) {
             language.text("进度条粗细", "Bar thickness", "バーの太さ"),
         );
 
+        let size_menu = CreatePopupMenu().unwrap();
+        for i in 0..=10u16 {
+            let n = 50 + u32::from(i) * 5;
+            append_appearance_choice(
+                size_menu,
+                650 + i,
+                TASKBAR_SCALE.load(Ordering::Relaxed) == n,
+                &format!("{n}%"),
+            );
+        }
+        append_appearance_submenu(
+            appearance_menu,
+            size_menu,
+            language.text("任务栏缩放", "Widget scale", "倍率"),
+        );
         let font_menu = CreatePopupMenu().unwrap();
         append_appearance_choice(
             font_menu,
@@ -4421,14 +4480,14 @@ fn paint(hdc: HDC, hwnd: HWND) {
                 s.codex_session_text.clone(),
                 s.codex_weekly_percent,
                 s.codex_weekly_text.clone(),
-                s.antigravity_session_percent,
-                s.antigravity_session_text.clone(),
+                muse_extra(s).map_or(0., |v| v.0),
+                muse_extra(s).map_or_else(|| "--".into(), |v| v.1),
                 weekly_display(s).0,
                 weekly_display(s).1,
                 s.show_claude_code,
                 s.show_codex,
                 weekly_only(s),
-                !weekly_only(s) && s.show_session_window,
+                muse_extra(s).is_some() || (!weekly_only(s) && s.show_session_window),
                 weekly_only(s) || s.show_weekly_window,
             ),
             None => return,
@@ -4730,6 +4789,14 @@ fn draw_rounded_rect(hdc: HDC, rect: &RECT, color: &Color, radius: i32) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn taskbar_scale_steps_are_monotonic() {
+        let heights: Vec<_> = (50..=100).step_by(5).map(|p| scaled(44, 96, p)).collect();
+        assert_eq!(heights.len(), 11);
+        assert_eq!(heights[0], 22);
+        assert_eq!(heights[10], 44);
+        assert!(heights.windows(2).all(|pair| pair[0] < pair[1]));
+    }
     #[test]
     fn unavailable_quota_has_no_bar_fill() {
         assert_eq!(usage_bar_fill_percentage(100.0, "--"), 0.0);

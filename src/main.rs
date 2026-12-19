@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+mod anti_local;
 mod desktop;
 mod diagnose;
 mod localization;

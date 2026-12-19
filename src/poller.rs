@@ -100,7 +100,10 @@ pub fn poll_provider(id: usize) -> Result<UsageData, PollError> {
     match id {
         0 => poll_claude_code(),
         1 => poll_codex(),
-        2 | 3 => crate::desktop::read(id).ok_or(PollError::RequestFailed),
+        2 => crate::anti_local::read()
+            .or_else(|| crate::desktop::read(2))
+            .ok_or(PollError::RequestFailed),
+        3 => crate::desktop::read(3).ok_or(PollError::RequestFailed),
         _ => Err(PollError::RequestFailed),
     }
 }
@@ -543,7 +546,7 @@ fn is_token_expired(expires_at: Option<i64>) -> bool {
 }
 
 /// Parse an ISO 8601 timestamp string into a SystemTime.
-fn parse_iso8601(s: Option<&str>) -> Option<SystemTime> {
+pub(crate) fn parse_iso8601(s: Option<&str>) -> Option<SystemTime> {
     let s = s?;
     let (local, offset) = if let Some(utc) = s.strip_suffix('Z') {
         (utc, 0i64)

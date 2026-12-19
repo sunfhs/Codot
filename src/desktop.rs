@@ -132,7 +132,13 @@ unsafe fn labels(h: HWND) -> windows::core::Result<Vec<String>> {
             .any(|s| n.contains(s))
             || n.trim_end_matches('%').parse::<u8>().is_ok() && n.ends_with('%')
         {
-            out.push(n)
+            let done = n.contains("残り")
+                && n.contains("トークン")
+                && out.iter().any(|s| s.contains("1週間の上限"));
+            out.push(n);
+            if done {
+                break;
+            }
         }
     }
     Ok(out)
@@ -345,7 +351,19 @@ fn parse(id: usize, lines: &[String], now: SystemTime) -> Option<UsageData> {
                         .chars()
                         .all(|c| c.is_ascii_digit() || "億万.,".contains(c))
                 {
-                    data.balance = Some(extra.replace('億', "亿"));
+                    let amount = extra
+                        .trim_end_matches(['億', '万'])
+                        .replace(',', "")
+                        .parse::<f64>()
+                        .ok()?;
+                    let used = lines
+                        .get(i + 3)
+                        .and_then(|v| v.split_once('%'))
+                        .and_then(|(v, _)| pct(v));
+                    if amount > 0. && used != Some(100.) {
+                        data.balance = Some(extra.replace('億', "亿"));
+                        data.balance_used = used;
+                    }
                 }
             }
         }
@@ -414,6 +432,15 @@ mod tests {
         let d = parse(3, &a, UNIX_EPOCH + Duration::from_secs(1797519600)).unwrap();
         assert_eq!(d.weekly.percentage, Some(100.));
         assert_eq!(d.balance.as_deref(), Some("309亿"));
+        assert_eq!(d.balance_used, Some(0.));
+        let mut zero = a.clone();
+        zero[3] = "100%使用済み(残り0億トークン)".into();
+        assert!(
+            parse(3, &zero, UNIX_EPOCH + Duration::from_secs(1797519600))
+                .unwrap()
+                .balance
+                .is_none()
+        );
         assert!(d.session.percentage.is_none());
         assert!(parse(3, &a[2..], SystemTime::now()).is_none());
     }

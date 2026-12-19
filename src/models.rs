@@ -14,6 +14,7 @@ pub struct UsageData {
     pub sampled: [Option<SystemTime>; 2],
     pub cached: [bool; 2],
     pub balance: Option<String>,
+    pub balance_used: Option<f64>,
     pub weekly_label: Option<String>,
     pub additional: Vec<(String, UsageSection)>,
     pub session: UsageSection,

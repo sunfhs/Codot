@@ -222,6 +222,7 @@ mod tests {
             sampled: [None; 2],
             cached: [false; 2],
             balance: None,
+            balance_used: None,
             weekly_label: None,
             additional: Vec::new(),
             session: UsageSection {

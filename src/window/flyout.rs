@@ -177,20 +177,18 @@ fn extra_rows(v: &View) -> Vec<(Service, &str, &crate::models::UsageSection, boo
         })
         .collect()
 }
-fn item_height(k: Service) -> i32 {
-    if matches!(k, Antigravity | Muse) {
+fn item_height(it: &Item) -> i32 {
+    if it.key == Muse && it.data.as_ref().is_some_and(|d| d.balance.is_some()) {
+        return ITEM;
+    }
+    if matches!(it.key, Antigravity | Muse) {
         62
     } else {
         ITEM
     }
 }
 fn top(v: &View, i: usize) -> i32 {
-    4 + v
-        .items
-        .iter()
-        .take(i)
-        .map(|a| item_height(a.key))
-        .sum::<i32>()
+    4 + v.items.iter().take(i).map(item_height).sum::<i32>()
 }
 fn row_index(v: &View, y: i32) -> usize {
     (0..v.items.len())
@@ -376,6 +374,13 @@ pub(super) fn refresh() {
     unsafe {
         let h = ui().popup;
         if !h.0.is_null() && IsWindowVisible(h).as_bool() {
+            let mut bounds = RECT::default();
+            if GetWindowRect(h, &mut bounds).is_ok() {
+                let v = view();
+                if bounds.bottom - bounds.top != px(height(&v)) {
+                    place(h, &v);
+                }
+            }
             let _ = InvalidateRect(h, Option::None, false);
         }
     }
@@ -394,6 +399,7 @@ fn cancel() {
     }
 }
 pub(super) fn close() {
+    finish_rename(false);
     let h = ui().popup;
     if !h.0.is_null() {
         cancel();
@@ -460,7 +466,7 @@ pub(super) fn toggle(anchor: HWND) {
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
                 class,
                 w!("Codot"),
-                WS_POPUP,
+                WS_POPUP | WS_CLIPCHILDREN,
                 0,
                 0,
                 0,
@@ -710,7 +716,16 @@ impl Canvas {
                 self.highlight(Switch(k), 6, y, 348, 46)
             }
             self.badge(k, y + 13, v.dark);
-            self.text(56, y + 3, 230, 20, name(k), 1, self.fg, DT_LEFT);
+            self.text(
+                56,
+                y + 3,
+                230,
+                20,
+                v.prefs.alias(k, name(k)),
+                1,
+                self.fg,
+                DT_LEFT,
+            );
             let note = if pin {
                 l.text(
                     "常驻中 · 先切换到其他服务",
@@ -726,12 +741,12 @@ impl Canvas {
                     ),
                     Claude => l.text(
                         "Claude Code 后台 · 桌面备用",
-                        "Desktop usage / history",
+                        "Claude Code / desktop",
                         "デスクトップの使用状況",
                     ),
                     Antigravity => l.text(
-                        "设置 → 驱动模型 · 页面快照",
-                        "Settings → Models",
+                        "本机 Antigravity · 后台查询",
+                        "Local Antigravity service",
                         "設定 → モデル",
                     ),
                     Muse => l.text(
@@ -828,7 +843,7 @@ impl Canvas {
                 self.fill(52, y, 296, 1, if v.dark { 0x3e3e3e } else { 0xe5e5e5 }, 0)
             }
             if over || u.pressed == Handle(k) {
-                self.fill(6, y + 2, 348, item_height(k) - 4, self.hover, 5)
+                self.fill(6, y + 2, 348, item_height(it) - 4, self.hover, 5)
             }
             if pinned {
                 self.fill(3, y + 10, 3, 16, color, 2)
@@ -852,13 +867,16 @@ impl Canvas {
             self.text(
                 52,
                 y + 6,
-                154,
+                106,
                 24,
-                if k == Codex {
-                    l.text("GPT 主号", "GPT · Codex", "GPT メイン")
-                } else {
-                    name(k)
-                },
+                v.prefs.alias(
+                    k,
+                    if k == Codex {
+                        l.text("GPT 主号", "GPT · Codex", "GPT メイン")
+                    } else {
+                        name(k)
+                    },
+                ),
                 2,
                 self.fg,
                 DT_LEFT,
@@ -891,8 +909,8 @@ impl Canvas {
             let status = match it.error {
                 Some(_) if it.data.is_some() && k != Codex => l.text("快照", "Saved", "記録"),
                 Some(_) if k == Antigravity => l.text(
-                    "请打开 Antigravity 设置 → 驱动模型",
-                    "Open Settings → Models",
+                    "请启动 Antigravity 并登录",
+                    "Open Local Antigravity service",
                     "設定 → モデルを開く",
                 ),
                 Some(_) if k == Muse => l.text(
@@ -1039,7 +1057,10 @@ impl Canvas {
                         label = format!("{} {:02}:{:02}", source, t.wHour, t.wMinute)
                     }
                 }
-                if k == Claude && data.observed_at.is_none() && it.error.is_none() {
+                if matches!(k, Claude | Antigravity)
+                    && data.observed_at.is_none()
+                    && it.error.is_none()
+                {
                     if let Some(t) = it.time.and_then(native_interop::system_time_to_local) {
                         label = format!(
                             "{} {:02}:{:02}",
@@ -1067,27 +1088,42 @@ impl Canvas {
                     }
                 }
                 if let Some(balance) = &data.balance {
+                    let yy = y + 52;
                     self.text(
-                        100,
-                        y + 5,
-                        98,
-                        26,
-                        &format!("{} {balance}", l.text("加购", "Extra", "追加")),
+                        52,
+                        yy,
+                        33,
+                        20,
+                        l.text("加购", "Extra", "追加"),
                         0,
                         self.muted,
                         DT_LEFT,
                     );
+                    if let Some(used) = data.balance_used {
+                        let left = 100. - used;
+                        self.fill(86, yy + 8, 154, 4, self.track, 2);
+                        self.fill(
+                            86,
+                            yy + 8,
+                            ((left * 1.54).round() as i32).max(1),
+                            4,
+                            if it.stale { self.quiet } else { color },
+                            2,
+                        );
+                        self.text(
+                            244,
+                            yy,
+                            46,
+                            20,
+                            &format!("{}%", poller::display_percent(left)),
+                            1,
+                            self.fg,
+                            DT_RIGHT,
+                        );
+                    }
+                    self.text(291, yy, 53, 20, balance, 0, self.muted, DT_RIGHT);
                 }
-                self.text(
-                    if k == Muse { 193 } else { 161 },
-                    y + 5,
-                    if k == Muse { 86 } else { 104 },
-                    26,
-                    &label,
-                    0,
-                    self.quiet,
-                    DT_LEFT,
-                );
+                self.text(161, y + 5, 104, 26, &label, 0, self.quiet, DT_LEFT);
             } else {
                 let short = match it.error {
                     Some(poller::PollError::NoCredentials) => {
@@ -1144,7 +1180,7 @@ impl Canvas {
         {
             format!(
                 "{msg}  ·  {} {}",
-                name(item.key),
+                v.prefs.alias(item.key, name(item.key)),
                 l.text("未登录", "signed out", "未ログイン")
             )
         } else {
@@ -1208,6 +1244,67 @@ fn reorder(k: Service, n: usize) {
     sync(ui().anchor, |p| p.reorder(k, n));
     change(|u| u.focus = Handle(k))
 }
+thread_local! {static RENAME:Cell<Option<(HWND,Service)>>=const{Cell::new(None)};}
+unsafe fn start_rename(h: HWND, k: Service, y: i32) {
+    use windows::Win32::UI::{
+        Controls::{EM_LIMITTEXT, EM_SETSEL},
+        Input::KeyboardAndMouse::SetFocus,
+    };
+    finish_rename(false);
+    let v = view();
+    let text = native_interop::wide_str(v.prefs.alias(k, name(k)));
+    let Ok(edit) = CreateWindowExW(
+        WS_EX_CLIENTEDGE,
+        w!("EDIT"),
+        PCWSTR(text.as_ptr()),
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+        px(48),
+        px(y + 5),
+        px(214),
+        px(26),
+        h,
+        HMENU::default(),
+        HINSTANCE(GetModuleHandleW(PCWSTR::null()).unwrap_or_default().0),
+        None,
+    ) else {
+        return;
+    };
+    RENAME.with(|r| r.set(Some((edit, k))));
+    SendMessageW(
+        edit,
+        WM_SETFONT,
+        WPARAM(GetStockObject(DEFAULT_GUI_FONT).0 as usize),
+        LPARAM(1),
+    );
+    SendMessageW(edit, EM_LIMITTEXT, WPARAM(18), LPARAM(0));
+    let _ = SetFocus(edit);
+    SendMessageW(edit, EM_SETSEL, WPARAM(0), LPARAM(-1));
+}
+fn finish_rename(save: bool) {
+    let Some((edit, key)) = RENAME.with(|r| r.take()) else {
+        return;
+    };
+    unsafe {
+        let mut buf = [0; 40];
+        let n = GetWindowTextW(edit, &mut buf);
+        let _ = DestroyWindow(edit);
+        if save {
+            let alias = String::from_utf16_lossy(&buf[..n as usize]);
+            sync(ui().anchor, |p| p.rename(key, &alias));
+        }
+    }
+}
+pub(super) unsafe fn editor_key(msg: &MSG) -> bool {
+    if msg.message != WM_KEYDOWN
+        || !matches!(msg.wParam.0, 13 | 27)
+        || !RENAME.with(|r| r.get().is_some_and(|(e, _)| e == msg.hwnd))
+    {
+        return false;
+    }
+    finish_rename(msg.wParam.0 == 13);
+    let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(ui().popup);
+    true
+}
 unsafe fn context(h: HWND, y: i32) {
     let v = view();
     if ui().settings || ui().extras.is_some() || y < 4 {
@@ -1231,6 +1328,7 @@ unsafe fn context(h: HWND, y: i32) {
             l.text("下移", "Move down", "下へ"),
             i + 1 < v.items.len(),
         ),
+        (5, l.text("重命名…", "Rename…", "名前を変更…"), true),
         (4, l.text("停用", "Disable", "無効"), !pinned),
     ] {
         let text = native_interop::wide_str(label);
@@ -1250,6 +1348,7 @@ unsafe fn context(h: HWND, y: i32) {
         2 => reorder(k, i.saturating_sub(1)),
         3 => reorder(k, i + 1),
         4 => perform(Switch(k)),
+        5 => start_rename(h, k, top(&v, i)),
         _ => {}
     }
 }
@@ -1268,6 +1367,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             }
         }
         WM_LBUTTONDOWN => {
+            finish_rename(true);
             let a = hit(&view(), x, y);
             change(|t| {
                 t.pressed = a;
@@ -1361,6 +1461,14 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 change(|t| t.focus = a[n]);
                 refresh()
             }
+            113 => {
+                if let Handle(k) | Pin(k) = u.focus {
+                    let v = view();
+                    if let Some(i) = v.items.iter().position(|row| row.key == k) {
+                        start_rename(h, k, top(&v, i));
+                    }
+                }
+            }
             38 | 40 => {
                 if let Handle(k) = u.focus {
                     let v = view();
@@ -1382,4 +1490,25 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         _ => return DefWindowProcW(h, msg, wp, lp),
     }
     LRESULT(0)
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+    #[test]
+    fn muse_height_follows_balance() {
+        let mut row = Item {
+            key: Muse,
+            data: Some(Default::default()),
+            time: None,
+            busy: false,
+            error: None,
+            stale: false,
+        };
+        assert_eq!(item_height(&row), 62);
+        row.data.as_mut().unwrap().balance = Some("309亿".to_owned());
+        assert_eq!(item_height(&row), 82);
+        row.data = None;
+        assert_eq!(item_height(&row), 62);
+    }
 }
