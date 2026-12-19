@@ -151,7 +151,7 @@ fn view() -> View {
     View {
         prefs: s.prefs.clone(),
         items,
-        dark: s.is_dark,
+        dark: s.appearance.palette == Palette::HighContrastDark || s.is_dark,
         lang: s.language,
         interval: s.poll_interval_ms,
         alert: s.alert_threshold_percent,

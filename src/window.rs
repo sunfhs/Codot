@@ -401,12 +401,12 @@ struct Appearance {
 
 impl Default for Appearance {
     fn default() -> Self {
-        Self::translucent_dark_taskbar()
+        Self::high_contrast_dark()
     }
 }
 
 impl Appearance {
-    fn translucent_dark_taskbar() -> Self {
+    fn high_contrast_dark() -> Self {
         Self {
             palette: Palette::HighContrastDark,
             bar_style: BarStyle::Continuous,
@@ -423,18 +423,16 @@ impl Appearance {
     }
 
     fn font_px(self) -> i32 {
-        match self.font_size {
+        let base = match self.font_size {
             FontSize::Standard => 12,
             FontSize::Large => 13,
-        }
+        };
+        base + i32::from(self.palette == Palette::HighContrastDark)
     }
 
     /// Physical row height; large text needs one more pixel of line height.
     fn row_height(self) -> i32 {
-        sc(match self.font_size {
-            FontSize::Standard => ROW_HEIGHT,
-            FontSize::Large => ROW_HEIGHT + 1,
-        })
+        sc(ROW_HEIGHT + self.font_px() - 12)
     }
 
     fn bar_height(self) -> i32 {
@@ -1899,8 +1897,12 @@ fn total_widget_width() -> i32 {
     total_widget_width_for(active_models, language, appearance)
 }
 
-fn claude_accent_color() -> Color {
-    Color::from_hex("#D97757")
+fn claude_accent_color(appearance: Appearance) -> Color {
+    if appearance.palette == Palette::HighContrastDark {
+        claude_usage_text_color(true)
+    } else {
+        Color::from_hex("#D97757")
+    }
 }
 
 fn appearance_colors(appearance: Appearance, system_is_dark: bool) -> (Color, Color, Color) {
@@ -1916,9 +1918,9 @@ fn appearance_colors(appearance: Appearance, system_is_dark: bool) -> (Color, Co
             Color::from_hex("#AAAAAA"),
         ),
         Palette::HighContrastDark => (
-            Color::from_hex("#1C1C1C"),
-            Color::from_hex("#FFFFFF"),
-            Color::from_hex("#30343B"),
+            Color::from_hex("#191C22"),
+            Color::from_hex("#F6F8FC"),
+            Color::from_hex("#515967"),
         ),
         Palette::HighContrastLight => (
             Color::from_hex("#F3F3F3"),
@@ -1933,13 +1935,17 @@ fn reset_text_color(appearance: Appearance, is_dark: bool) -> Color {
     Color::from_hex(match appearance.palette {
         Palette::System if is_dark => "#B5B5B5",
         Palette::System => "#666666",
-        Palette::HighContrastDark => "#D8D8D8",
+        Palette::HighContrastDark => "#DFE5EE",
         Palette::HighContrastLight => "#38424C",
     })
 }
 
-fn antigravity_accent_color() -> Color {
-    Color::from_hex("#4285F4")
+fn antigravity_accent_color(appearance: Appearance) -> Color {
+    if appearance.palette == Palette::HighContrastDark {
+        antigravity_usage_text_color(true)
+    } else {
+        Color::from_hex("#4285F4")
+    }
 }
 
 fn claude_usage_text_color(is_dark: bool) -> Color {
@@ -2329,7 +2335,44 @@ fn update_quota_tooltips() {
     quota_tooltip::sync(hwnd, regions);
 }
 
-/// Render taskbar content with a transparent background via UpdateLayeredWindow.
+// GDI rasterizes glyph edges against the selected background. In explicit dark
+// mode keep that surface intact, even when Explorer uses a light taskbar.
+fn composite_widget(pixels: &mut [u32], width: usize, palette: Palette, bg: Color) {
+    let key = u32::from_be_bytes([0, bg.r, bg.g, bg.b]);
+    let dark = palette == Palette::HighContrastDark;
+    for p in pixels.iter_mut() {
+        if !dark && (*p & 0xffffff) == key {
+            *p = 0x01000000; // transparent but hit-testable
+        } else {
+            *p |= 0xff000000;
+        }
+    }
+    if !dark {
+        return;
+    }
+    // Only touch corner pixels. UpdateLayeredWindow expects premultiplied BGRA.
+    let height = pixels.len() / width;
+    let radius = (sc(9) as usize).min(width / 2).min(height / 2);
+    for y in 0..radius {
+        for x in 0..radius {
+            let dx = (radius - x) as f32 - 0.5;
+            let dy = (radius - y) as f32 - 0.5;
+            let coverage = radius as f32 + 0.5 - (dx * dx + dy * dy).sqrt();
+            if coverage >= 1.0 {
+                break;
+            }
+            let a = (coverage.max(0.0) * 255.0).round().max(1.0) as u32;
+            let channel = |c: u8| ((u32::from(c) * a + 127) / 255) as u8;
+            let corner = u32::from_be_bytes([a as u8, channel(bg.r), channel(bg.g), channel(bg.b)]);
+            for row in [y, height - 1 - y] {
+                pixels[row * width + x] = corner;
+                pixels[row * width + width - 1 - x] = corner;
+            }
+        }
+    }
+}
+
+/// Render taskbar content via UpdateLayeredWindow.
 fn render_layered() {
     refresh_dpi();
     update_quota_tooltips();
@@ -2411,10 +2454,10 @@ fn render_layered() {
         return;
     }
 
-    let accent = claude_accent_color();
+    let accent = claude_accent_color(appearance);
     let (bg_color, text_color, track) = appearance_colors(appearance, is_dark);
     let codex_accent = provider_icons::codex_color(appearance.is_dark(is_dark));
-    let antigravity_accent = antigravity_accent_color();
+    let antigravity_accent = antigravity_accent_color(appearance);
 
     unsafe {
         let screen_dc = GetDC(hwnd);
@@ -2483,17 +2526,10 @@ fn render_layered() {
             &antigravity_accent,
         );
 
-        // Leave the taskbar visible between the foreground elements.
-        let bg_bgr = bg_color.to_colorref();
-        let pixel_data = std::slice::from_raw_parts_mut(bits as *mut u32, pixel_count);
-        for px in pixel_data.iter_mut() {
-            let rgb = *px & 0x00FFFFFF;
-            if rgb == bg_bgr {
-                *px = 0x01000000; // Keep the entire transparent taskbar surface clickable.
-            } else {
-                *px = rgb | 0xFF000000;
-            }
-        }
+        // Finish pending GDI writes before accessing the DIB on the CPU.
+        let _ = GdiFlush();
+        let pixels = std::slice::from_raw_parts_mut(bits as *mut u32, pixel_count);
+        composite_widget(pixels, width as usize, appearance.palette, bg_color);
 
         // Push to window via UpdateLayeredWindow
         let pt_src = POINT { x: 0, y: 0 };
@@ -2583,43 +2619,54 @@ fn paint_content(
         FillRect(hdc, &client_rect, bg_brush);
         let _ = DeleteObject(bg_brush);
 
-        // Left divider
-        let divider_h = sc(25);
-        let divider_top = (height - divider_h) / 2;
-        let divider_bottom = divider_top + divider_h;
-
-        let (div_left, div_right) = if is_dark {
-            ((80, 80, 80), (40, 40, 40))
+        if appearance.palette == Palette::HighContrastDark {
+            let mid = height / 2;
+            let grip = RECT {
+                left: sc(5),
+                right: sc(7),
+                top: mid - sc(8),
+                bottom: mid + sc(8),
+            };
+            draw_rounded_rect(hdc, &grip, &Color::from_hex("#788292"), sc(1));
         } else {
-            ((160, 160, 160), (230, 230, 230))
-        };
+            // Left divider
+            let divider_h = sc(25);
+            let divider_top = (height - divider_h) / 2;
+            let divider_bottom = divider_top + divider_h;
 
-        let left_brush = CreateSolidBrush(COLORREF(native_interop::colorref(
-            div_left.0, div_left.1, div_left.2,
-        )));
-        let left_rect = RECT {
-            left: 0,
-            top: divider_top,
-            right: sc(2),
-            bottom: divider_bottom,
-        };
-        FillRect(hdc, &left_rect, left_brush);
-        let _ = DeleteObject(left_brush);
+            let (div_left, div_right) = if is_dark {
+                ((80, 80, 80), (40, 40, 40))
+            } else {
+                ((160, 160, 160), (230, 230, 230))
+            };
 
-        let right_brush = CreateSolidBrush(COLORREF(native_interop::colorref(
-            div_right.0,
-            div_right.1,
-            div_right.2,
-        )));
-        let right_rect = RECT {
-            left: sc(2),
-            top: divider_top,
-            right: sc(3),
-            bottom: divider_bottom,
-        };
-        FillRect(hdc, &right_rect, right_brush);
-        let _ = DeleteObject(right_brush);
+            let left_brush = CreateSolidBrush(COLORREF(native_interop::colorref(
+                div_left.0, div_left.1, div_left.2,
+            )));
+            let left_rect = RECT {
+                left: 0,
+                top: divider_top,
+                right: sc(2),
+                bottom: divider_bottom,
+            };
+            FillRect(hdc, &left_rect, left_brush);
+            let _ = DeleteObject(left_brush);
 
+            let right_brush = CreateSolidBrush(COLORREF(native_interop::colorref(
+                div_right.0,
+                div_right.1,
+                div_right.2,
+            )));
+            let right_rect = RECT {
+                left: sc(2),
+                top: divider_top,
+                right: sc(3),
+                bottom: divider_bottom,
+            };
+            FillRect(hdc, &right_rect, right_brush);
+            let _ = DeleteObject(right_brush);
+
+        }
         let content_x = sc(LEFT_DIVIDER_W) + sc(DIVIDER_RIGHT_MARGIN);
         let row_gap = (height - 2 * appearance.row_height()).clamp(0, sc(2));
         let row1_y = (height - 2 * appearance.row_height() - row_gap).max(0) / 2;
@@ -3732,7 +3779,7 @@ unsafe extern "system" fn wnd_proc(
                         if let Some(s) = state.as_mut() {
                             match id {
                                 IDM_APPEARANCE_RECOMMENDED => {
-                                    s.appearance = Appearance::translucent_dark_taskbar()
+                                    s.appearance = Appearance::high_contrast_dark()
                                 }
                                 IDM_APPEARANCE_RESET => s.appearance = Appearance::default(),
                                 IDM_PALETTE_SYSTEM => s.appearance.palette = Palette::System,
@@ -3755,6 +3802,7 @@ unsafe extern "system" fn wnd_proc(
                         }
                     }
                     save_state_settings();
+                    flyout::refresh();
                     // Font size and weight change the measured widget width.
                     position_at_taskbar();
                     render_layered();
@@ -4100,11 +4148,11 @@ fn show_context_menu(hwnd: HWND) {
         append_appearance_choice(
             appearance_menu,
             IDM_APPEARANCE_RECOMMENDED,
-            appearance == Appearance::translucent_dark_taskbar(),
+            appearance == Appearance::high_contrast_dark(),
             language.text(
-                "推荐：透明背景",
-                "Recommended: transparent background",
-                "推奨：透明な背景",
+                "推荐：深色底板",
+                "Recommended: dark background",
+                "推奨：ダーク背景",
             ),
         );
         append_appearance_choice(
@@ -4521,10 +4569,10 @@ fn paint(hdc: HDC, hwnd: HWND) {
         }
     };
 
-    let accent = claude_accent_color();
+    let accent = claude_accent_color(appearance);
     let (bg_color, text_color, track) = appearance_colors(appearance, is_dark);
     let codex_accent = provider_icons::codex_color(appearance.is_dark(is_dark));
-    let antigravity_accent = antigravity_accent_color();
+    let antigravity_accent = antigravity_accent_color(appearance);
 
     unsafe {
         let mut client_rect = RECT::default();
@@ -4638,7 +4686,13 @@ fn draw_row(
             DT_LEFT | DT_VCENTER | DT_SINGLELINE,
         );
 
-        let mut model_x = x + label_width + sc(LABEL_RIGHT_MARGIN);
+        // Redistribute the unused logo space to the trailing inset without resizing.
+        let inset = match (appearance.palette, appearance.bar_style) {
+            (Palette::HighContrastDark, BarStyle::Continuous) => sc(10),
+            (Palette::HighContrastDark, _) => sc(3),
+            _ => 0,
+        };
+        let mut model_x = x + label_width + sc(LABEL_RIGHT_MARGIN) - inset;
         if show_claude_code {
             draw_usage_bar(
                 hdc,
@@ -4725,7 +4779,10 @@ fn draw_usage_bar(
     let seg_w = sc(SEGMENT_W);
     let seg_h = appearance.bar_height();
     let seg_gap = sc(SEGMENT_GAP);
-    let bar_width = segment_count * (seg_w + seg_gap) - seg_gap;
+    let mut bar_width = segment_count * (seg_w + seg_gap) - seg_gap;
+    if appearance.palette == Palette::HighContrastDark && appearance.bar_style == BarStyle::Continuous {
+        bar_width += sc(7);
+    }
     let corner_r = seg_h / 2;
     let bar_y = y + (appearance.row_height() - seg_h) / 2;
 
@@ -4816,6 +4873,25 @@ fn draw_rounded_rect(hdc: HDC, rect: &RECT, color: &Color, radius: i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dark_surface_keeps_text_edges_and_rounds_only_corners() {
+        let (bg, fg, track) = appearance_colors(Appearance::default(), false);
+        let rgb = |c: Color| u32::from_be_bytes([0, c.r, c.g, c.b]);
+        let mut p = vec![rgb(bg); 96 * 44];
+        p[2000] = rgb(fg);
+        p[2001] = rgb(track);
+        composite_widget(&mut p, 96, Palette::HighContrastDark, bg);
+        assert_eq!(p[2000], 0xff000000 | rgb(fg));
+        assert_eq!(p[2001], 0xff000000 | rgb(track));
+        assert_eq!(p[2002], 0xff000000 | rgb(bg));
+        assert_eq!(p[0], 0x01000000);
+        assert_eq!(p[0], p[95]);
+        assert_eq!(p[0], p[p.len()-1]);
+        assert!(p.iter().any(|v| (2..255).contains(&(v >> 24))));
+        composite_widget(&mut p, 96, Palette::System, bg);
+        assert_eq!(p[2002], 0x01000000);
+    }
 
     #[test]
     fn taskbar_scale_steps_are_monotonic() {
@@ -4922,13 +4998,13 @@ mod tests {
         assert_eq!(old.monitor_device, None);
 
         let customized = SettingsFile {
-            appearance: Appearance::translucent_dark_taskbar(),
+            appearance: Appearance::high_contrast_dark(),
             ..old
         };
         assert_eq!(customized.appearance.bar_style, BarStyle::Continuous);
         let json = serde_json::to_string(&customized).unwrap();
         let restored: SettingsFile = serde_json::from_str(&json).unwrap();
-        assert_eq!(restored.appearance, Appearance::translucent_dark_taskbar());
+        assert_eq!(restored.appearance, Appearance::high_contrast_dark());
     }
 
     #[test]
