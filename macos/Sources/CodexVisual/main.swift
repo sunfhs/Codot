@@ -371,6 +371,7 @@ enum AppStrings {
 
 enum SnapshotSource: String, Sendable {
     case claude
+    case claudeDesktop
     case codexAccount
     case codexSessions
     case codexLogs
@@ -380,6 +381,7 @@ enum SnapshotSource: String, Sendable {
     var title: String {
         switch self {
         case .claude: return "Claude Code"
+        case .claudeDesktop: return AppStrings.text("Claude 桌面快照", "Claude Desktop snapshot", "Claude デスクトップの記録")
         case .codexAccount:
             return AppStrings.codexAccount
         case .codexSessions:
@@ -481,6 +483,10 @@ struct QuotaSnapshot: Sendable {
     var grantMarker: Int?
 
     var isHistorical: Bool { source != .codexAccount && source != .claude }
+
+    var freshDesktop: Bool {
+        source == .claudeDesktop && (0..<ClaudeDesktop.freshness).contains(-logDate.timeIntervalSinceNow)
+    }
 
     var historicalCopy: QuotaSnapshot {
         QuotaSnapshot(event: event, logDate: logDate, readDate: readDate, source: .localCache, additional: additional)
@@ -1729,7 +1735,7 @@ enum QuotaStatusImage {
     }
 
     static func currentWindow(_ window: QuotaWindow?, snapshot: QuotaSnapshot?) -> QuotaWindow? {
-        guard let snapshot, !snapshot.isHistorical, let window, window.current else { return nil }
+        guard let snapshot, !snapshot.isHistorical || snapshot.freshDesktop, let window, window.current else { return nil }
         return window
     }
 
@@ -2202,7 +2208,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if let snapshot = states[service]?.snapshot {
                 let limits = snapshot.event.rateLimits
                 let windows = [limits.primary, limits.secondary].compactMap { $0 } + snapshot.additional.values
-                if snapshot.isHistorical && now.timeIntervalSince(snapshot.logDate) >= 600 {
+                if snapshot.source == .claudeDesktop {
+                    let age = now.timeIntervalSince(snapshot.logDate)
+                    if age >= ClaudeDesktop.retention || age < 0 {
+                        states[service]?.snapshot = nil
+                        states[service]?.failure = .noDesktop
+                        render()
+                    } else if age >= ClaudeDesktop.freshness && lastTick.timeIntervalSince(snapshot.logDate) < ClaudeDesktop.freshness {
+                        render()
+                    }
+                } else if snapshot.isHistorical && now.timeIntervalSince(snapshot.logDate) >= 600 {
                     states[service]?.snapshot = nil
                     render()
                 } else if windows.contains(where: { window in
@@ -2233,6 +2248,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             defer { self.checking = false }
             guard self.states[.claude]?.generation == ticket else { return }
             switch result {
+            case .failure(.login):
+                if self.grantMarker != nil {
+                    self.grantMarker = nil
+                    self.states[.claude]?.invalidate()
+                    self.render()
+                }
+                guard self.states[.claude]?.busy == false, let current = self.states[.claude]?.generation else { return }
+                let sample = await Task.detached(priority: .utility) { try? ClaudeDesktop.read() }.value
+                guard self.states[.claude]?.generation == current, self.states[.claude]?.busy == false else { return }
+                if self.states[.claude]?.updateDesktop(sample, automatic: RefreshMode.current != .manual) == true {
+                    self.render()
+                }
             case .failure(let reason):
                 if self.grantMarker != nil || self.states[.claude]?.snapshot != nil {
                     self.grantMarker = nil
@@ -2242,7 +2269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 }
             case .success(let grant):
                 let value = grant.expiry
-                let changed = self.grantMarker != grant.marker && (self.grantMarker != nil || self.states[.claude]?.failure != nil)
+                let changed = self.grantMarker != grant.marker && (self.grantMarker != nil || self.states[.claude]?.failure != nil || self.states[.claude]?.snapshot?.source == .claudeDesktop)
                 self.grantMarker = grant.marker
                 if value > Date().timeIntervalSince1970 * 1000 {
                     if changed || self.states[.claude]?.failure?.needsLogin == true {

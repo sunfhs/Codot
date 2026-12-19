@@ -1,6 +1,6 @@
 # Codot 私库交接 · Windows → macOS
 
-> Mac 2.0.0（200）已在私库分支 macos/codot-2 构建。参见[本机验证记录与限制](macos-2.zh-CN.md)。下文保留原始交接信息。
+> Mac 2.0.1（201）已在私库分支 macos/codot-2 构建。参见[本机验证记录与限制](macos-2.zh-CN.md)。下文保留原始交接信息。
 
 2026-12-19（东京时间） · 仓库 [sunfhs/Codot-private](https://github.com/sunfhs/Codot-private) · 从 main 开始
 

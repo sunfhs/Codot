@@ -107,6 +107,9 @@ final class QuotaOverviewView: NSView {
                 for key in snapshot.additional.keys.sorted() { row(key, snapshot.additional[key]) }
             }
             var detail = snapshot.map { $0.source.title + "  ·  " + formatter.string(from: $0.logDate) } ?? "—"
+            if let snapshot, snapshot.source == .claudeDesktop, !snapshot.freshDesktop {
+                detail += AppStrings.text("  ·  非实时，打开用量页更新", "  ·  Stale, open Usage", "  ·  使用状況を開いて更新")
+            }
             if let error = state.failure {
                 detail = error.reason(service) + (snapshot == nil ? "" : "  ·  " + detail)
                 if state.blocked > Date() { detail += "  ·  " + formatter.string(from: state.blocked) }

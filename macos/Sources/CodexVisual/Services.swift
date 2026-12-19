@@ -44,7 +44,7 @@ struct PanelSettings: Codable, Equatable {
 }
 
 enum ServiceError: Error, Sendable {
-    case login, unavailable, denied, expired, missingCLI, limited(TimeInterval)
+    case noDesktop, login, unavailable, denied, expired, missingCLI, limited(TimeInterval)
     var needsLogin: Bool {
         switch self {
         case .expired, .missingCLI, .denied: return true
@@ -54,6 +54,9 @@ enum ServiceError: Error, Sendable {
     func reason(_ service: Service) -> String {
         let t = AppStrings.text
         switch self {
+        case .noDesktop: return t("请在 Claude 桌面版打开用量页，或登录 Claude Code",
+                                  "Open Usage in Claude Desktop or sign in to Claude Code",
+                                  "Claude の使用状況を開くか Claude Code にログイン")
         case .login: return service == .claude
             ? t("请在 Claude Code 登录", "Sign in to Claude Code", "Claude Code にログインしてください")
             : t("请检查 Codex 登录", "Check Codex login", "Codex のログインを確認")
@@ -78,6 +81,20 @@ struct PollState {
         guard !busy, now >= blocked, manual || now >= next else { return nil }
         busy = true
         return generation
+    }
+
+    mutating func updateDesktop(_ sample: QuotaSnapshot?, automatic: Bool) -> Bool {
+        if let sample {
+            if snapshot?.source == .claudeDesktop && snapshot?.logDate == sample.logDate { return false }
+            guard automatic || snapshot != nil else { return false }
+            snapshot = automatic ? sample : nil
+            failure = nil
+        } else {
+            if case .noDesktop = failure { return false }
+            snapshot = nil
+            failure = .noDesktop
+        }
+        return true
     }
 
     mutating func invalidate() {
@@ -152,7 +169,9 @@ struct ClaudeProvider: UsageProvider {
     }
 
     func read(manual: Bool, authorize: Bool) async throws -> QuotaSnapshot {
-        let before = try Self.grant(authorize: authorize)
+        let before: Grant
+        do { before = try Self.grant(authorize: authorize) }
+        catch ServiceError.login { return try ClaudeDesktop.read() }
         guard before.expiry > Date().timeIntervalSince1970 * 1000 else { throw ServiceError.expired }
         var request = URLRequest(url: URL(string: "https://api.anthropic.com/api/oauth/usage")!, timeoutInterval: 15)
         request.setValue("Bearer " + before.token, forHTTPHeaderField: "Authorization")

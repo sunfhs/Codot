@@ -253,3 +253,46 @@ if CommandLine.arguments.contains("--panel") {
     _ = NSApplication.shared
     AppDelegate().testPanel()
 }
+
+func testDesktopHistory() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let profile = folder.appendingPathComponent("config.json")
+    let history = folder.appendingPathComponent("plan-usage-history.json")
+    let clock = Date()
+    let ms = Int(clock.timeIntervalSince1970 * 1000)
+    try Data(#"{"lastKnownAccountUuid":"account","lastActiveOrgUuid":"selected"}"#.utf8).write(to: profile)
+    try Data("""
+    {"version":2,"samples":[
+        {"t":\(ms),"org":"another","u":{"fh":99}},
+        {"t":\(ms - 1000),"org":"selected","u":{"fh":0,"sd":84,"sn":0.4}},
+        {"t":\(ms - 2000),"org":"selected","u":{"fh":71}}
+    ]}
+    """.utf8).write(to: history)
+    let fresh = try ClaudeDesktop.read(from: folder)
+    precondition(fresh.isHistorical && fresh.freshDesktop)
+    precondition(fresh.event.fiveHourQuota?.remainingPercent == 100 && fresh.event.fiveHourQuota?.resetDate == nil)
+    precondition(fresh.event.rateLimits.weekly?.remainingPercent == 16 && fresh.additional["sonnet · 7d"]?.usedPercent == 0.4)
+    precondition(QuotaStatusImage.currentWindow(fresh.event.fiveHourQuota, snapshot: fresh) != nil)
+    precondition((try? ClaudeDesktop.read(from: folder, now: clock.addingTimeInterval(86400))) == nil)
+    precondition((try? ClaudeDesktop.read(from: folder, now: clock.addingTimeInterval(-10))) == nil)
+    try Data("""
+    {"version":2,"samples":[{"t":\(ms - 700000),"org":"selected","u":{"sd":71}}]}
+    """.utf8).write(to: history, options: .atomic)
+    let old = try ClaudeDesktop.read(from: folder)
+    var state = PollState()
+    precondition(state.updateDesktop(old, automatic: true))
+    precondition(!state.updateDesktop(old, automatic: true))
+    precondition(state.updateDesktop(fresh, automatic: true) && state.snapshot?.freshDesktop == true)
+    precondition(state.updateDesktop(nil, automatic: true) && state.snapshot == nil)
+    precondition(!state.updateDesktop(fresh, automatic: false))
+    precondition(old.event.fiveHourQuota == nil && old.event.rateLimits.weekly?.remainingPercent == 29)
+    precondition(QuotaStatusImage.currentWindow(old.event.rateLimits.weekly, snapshot: old) == nil)
+    try Data(#"{"lastKnownAccountUuid":"account","lastActiveOrgUuid":"different"}"#.utf8).write(to: profile)
+    precondition((try? ClaudeDesktop.read(from: folder)) == nil)
+    try Data("{}".utf8).write(to: profile)
+    precondition((try? ClaudeDesktop.read(from: folder)) == nil)
+    print("Claude Desktop history tests passed.")
+}
+try testDesktopHistory()
