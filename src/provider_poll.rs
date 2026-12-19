@@ -103,6 +103,16 @@ pub fn execute(
     }
 }
 
+// Called on the provider worker, including while the auth watcher has
+// suspended network requests. A changed file invalidates the old generation
+// in complete_provider_poll; only its successor may fetch account data.
+pub fn run_job(job: &Job) -> Attempt {
+    if job.id == 0 && crate::claude_auth::renew_if_needed() {
+        return Attempt { result: None, auth: None };
+    }
+    execute(job, || crate::poller::poll_provider(job.id), crate::poller::credential_watch_snapshot)
+}
+
 /// Run planned jobs off the caller thread and publish each result as it arrives.
 pub fn launch(
     jobs: Vec<Job>,
@@ -705,6 +715,23 @@ mod tests {
         let attempt = execute(j, || result, |_| vec!["credential-v1".into()]);
         m.finish(j, attempt, now, wall, 900_000, true)
     }
+    #[test]
+    fn credential_rotation_schedules_one_immediate_replacement() {
+        let now = Instant::now();
+        let wall = SystemTime::now();
+        let mut monitor = Monitor::new([true, false, false], now);
+        let pending = monitor.plan(now).remove(0);
+        monitor.invalidate(0, now);
+        let rotated = Attempt { result: None, auth: None };
+        let done = monitor.finish(&pending, rotated, now, wall, 300_000, true);
+        assert!(!done.accepted && !done.notify_auth);
+        let jobs = monitor.plan(now);
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].id, 0);
+        assert!(complete(&mut monitor, &jobs[0], Ok(usage(20.)), now, wall).successful);
+        assert!(monitor.plan(now).is_empty());
+    }
+
     #[test]
     fn claude_background_poll_is_due_without_opening_the_panel() {
         let start = Instant::now();

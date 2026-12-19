@@ -728,9 +728,9 @@ impl Canvas {
                         "ローカルの Codex セッション",
                     ),
                     Claude => l.text(
-                        "Claude Code 后台 · 桌面备用",
-                        "Claude Code / desktop",
-                        "デスクトップの使用状況",
+                        "Claude Code 后台 · 自动续期",
+                        "Claude Code · auto-renew",
+                        "Claude Code · 自動更新",
                     ),
                     Antigravity => l.text(
                         "本机 Antigravity · 后台查询",
@@ -910,6 +910,11 @@ impl Canvas {
                     "请登录 Codex",
                     "Sign in to Codex",
                     "Codex にログインしてください",
+                ),
+                Some(poller::PollError::TokenExpired) if k == Claude => l.text(
+                    "续期将重试，持续失败请重新登录 Claude Code",
+                    "Retrying renewal. Sign in again if needed.",
+                    "自動更新を再試行します",
                 ),
                 Some(poller::PollError::TokenExpired | poller::PollError::AuthRequired) => l.text(
                     "授权失效，请重新登录",

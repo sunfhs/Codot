@@ -107,6 +107,10 @@ pub fn poll_provider(id: usize) -> Result<UsageData, PollError> {
     }
 }
 
+pub(crate) fn claude_expiry() -> Option<i64> {
+    read_windows_credentials()?.expires_at
+}
+
 fn poll_claude_code() -> Result<UsageData, PollError> {
     // A weekly-only desktop sidebar must not short-circuit the account usage request.
     let Some(creds) = read_windows_credentials() else {

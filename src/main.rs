@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod anti_local;
+mod claude_auth;
 mod desktop;
 mod diagnose;
 mod localization;

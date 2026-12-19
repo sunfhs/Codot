@@ -2844,13 +2844,7 @@ fn do_poll(send_hwnd: SendHwnd) {
     }
     provider_poll::launch(
         jobs,
-        |job| {
-            provider_poll::execute(
-                job,
-                || poller::poll_provider(job.id),
-                poller::credential_watch_snapshot,
-            )
-        },
+        provider_poll::run_job,
         move |job, attempt| complete_provider_poll(send_hwnd, job, attempt),
     );
 }
@@ -2934,7 +2928,15 @@ fn complete_provider_poll(
                 0 => (
                     tray_icon::TrayIconKind::Claude,
                     strings.token_expired_title,
-                    strings.token_expired_body,
+                    if service.error == Some(poller::PollError::TokenExpired) {
+                        s.language.text(
+                            "自动续期暂未成功，稍后会重试。持续失败时请在 Claude Code 中重新登录。",
+                            "Renewal failed. Codot will retry. If this persists, sign in to Claude Code again.",
+                            "自動更新を再試行します。失敗が続く場合は Claude Code に再ログインしてください。",
+                        )
+                    } else {
+                        strings.token_expired_body
+                    },
                 ),
                 1 => (
                     tray_icon::TrayIconKind::Codex,
