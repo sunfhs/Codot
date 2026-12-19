@@ -1,8 +1,8 @@
 {
   "windows": "2.0.0-beta.11",
   "macos": {
-    "version": "2.0.3",
-    "build": 203,
+    "version": "2.0.4",
+    "build": 204,
     "baseline": "v1.1.0"
   },
   "legacy_tags": [

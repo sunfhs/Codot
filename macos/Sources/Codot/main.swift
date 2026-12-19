@@ -2163,12 +2163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func refresh(_ sender: Any?) {
         for service in settings.enabled {
-            let authorize: Bool
-            if service == .claude, sender != nil, case .denied = states[service]?.failure {
-                authorize = true
-            } else {
-                authorize = false
-            }
+            let authorize = service == .claude && sender != nil && states[service]?.canAuthorizeClaude == true
             request(service, manual: sender != nil, authorize: authorize)
         }
     }
@@ -2192,7 +2187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if ticket == self.states[service]?.generation, service == .gpt {
                 self.states[service]?.next = started.addingTimeInterval(self.interval(service) - 0.1)
             }
-            if service == .claude, let marker = self.states[service]?.snapshot?.grantMarker { self.grantMarker = marker }
+            if service == .claude, ticket == self.states[service]?.generation, let sample = self.states[service]?.snapshot { self.grantMarker = sample.grantMarker }
             self.render()
             if ticket != self.states[service]?.generation { self.request(service) }
         }
@@ -2249,7 +2244,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             defer { self.checking = false }
             guard self.states[.claude]?.generation == ticket else { return }
             switch result {
-            case .failure(.login):
+            case .failure(.login), .failure(.denied):
+                let denied: Bool
+                if case .failure(.denied) = result { denied = true } else { denied = false }
                 if self.grantMarker != nil {
                     self.grantMarker = nil
                     self.states[.claude]?.invalidate()
@@ -2258,7 +2255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard self.states[.claude]?.busy == false, let current = self.states[.claude]?.generation else { return }
                 let sample = await Task.detached(priority: .utility) { try? ClaudeDesktop.read() }.value
                 guard self.states[.claude]?.generation == current, self.states[.claude]?.busy == false else { return }
-                if self.states[.claude]?.updateDesktop(sample, automatic: RefreshMode.current != .manual) == true {
+                if self.states[.claude]?.updateDesktop(sample, automatic: RefreshMode.current != .manual, denied: denied) == true {
                     self.render()
                 }
             case .failure(let reason):

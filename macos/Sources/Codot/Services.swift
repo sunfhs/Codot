@@ -85,16 +85,22 @@ struct PollState {
         return generation
     }
 
-    mutating func updateDesktop(_ sample: QuotaSnapshot?, automatic: Bool) -> Bool {
+    var canAuthorizeClaude: Bool {
+        if case .denied = failure { return true }
+        return snapshot?.source == .claudeDesktop
+    }
+
+    mutating func updateDesktop(_ sample: QuotaSnapshot?, automatic: Bool, denied: Bool = false) -> Bool {
         if let sample {
             if snapshot?.source == .claudeDesktop && snapshot?.logDate == sample.logDate { return false }
             guard automatic || snapshot != nil else { return false }
             snapshot = automatic ? sample : nil
             failure = nil
         } else {
-            if case .noDesktop = failure { return false }
+            if denied, case .denied = failure { return false }
+            if !denied, case .noDesktop = failure { return false }
             snapshot = nil
-            failure = .noDesktop
+            failure = denied ? .denied : .noDesktop
         }
         return true
     }
@@ -173,15 +179,24 @@ struct ClaudeProvider: UsageProvider {
             return SecItemCopyMatching(query as CFDictionary, &item)
         }
         if status == errSecItemNotFound { throw ServiceError.login }
-        guard status == errSecSuccess, let data = item as? Data,
+        guard status == errSecSuccess else { throw ServiceError.denied }
+        guard let data = item as? Data,
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let oauth = object["claudeAiOauth"] as? [String: Any],
               let token = oauth["accessToken"] as? String, !token.isEmpty,
-              let expiry = oauth["expiresAt"] as? Double, expiry > 0 else { throw ServiceError.denied }
+              let expiry = oauth["expiresAt"] as? Double, expiry > 0 else { throw ServiceError.login }
         return Grant(token: token, expiry: expiry)
     }
 
     func read(manual: Bool, authorize: Bool) async throws -> QuotaSnapshot {
+        do { return try await online(authorize: authorize) }
+        catch ServiceError.denied {
+            guard let sample = try? ClaudeDesktop.read() else { throw ServiceError.denied }
+            return sample
+        }
+    }
+
+    private func online(authorize: Bool) async throws -> QuotaSnapshot {
         let before: Grant
         do { before = try Self.grant(authorize: authorize) }
         catch ServiceError.login { return try ClaudeDesktop.read() }
