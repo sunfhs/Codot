@@ -39,7 +39,7 @@ pub struct Completion {
     pub successful: bool,
 }
 pub struct Monitor {
-    pub services: [Service; 4],
+    pub services: [Service; 3],
 }
 
 fn is_auth(error: PollError) -> bool {
@@ -255,9 +255,6 @@ impl Monitor {
                         data.merge_desktop(old, wall);
                     } else if job.id >= 2
                         && old.weekly.percentage == data.weekly.percentage
-                        && old.weekly_label == data.weekly_label
-                        && old.balance == data.balance
-                        && old.balance_used == data.balance_used
                     {
                         data.observed_at = old.observed_at;
                         data.weekly.resets_at = old.weekly.resets_at;
@@ -712,7 +709,7 @@ mod tests {
     fn claude_background_poll_is_due_without_opening_the_panel() {
         let start = Instant::now();
         let wall = SystemTime::now();
-        let mut m = Monitor::new([true, false, false, false], start);
+        let mut m = Monitor::new([true, false, false], start);
         for (i, used) in [6.0, 9.0, 12.0].into_iter().enumerate() {
             let elapsed = Duration::from_secs(300 * i as u64);
             let now = start + elapsed;
@@ -817,18 +814,6 @@ mod tests {
         assert_eq!(new.id, 1);
         assert!(!complete(&mut m, &old, Ok(usage(95.0)), now, wall).accepted);
         assert!(complete(&mut m, &new, Ok(usage(25.0)), now, wall).accepted);
-    }
-    #[test]
-    fn muse_is_independent_from_antigravity() {
-        let now = Instant::now();
-        let mut m = Monitor::new([false, false, true, true], now);
-        let mut ids = m.plan(now).iter().map(|j| j.id).collect::<Vec<_>>();
-        ids.sort();
-        assert_eq!(ids, vec![2, 3]);
-        m.services[3].data = Some(usage(78.));
-        assert!(m.cached().antigravity.is_none());
-        m.configure([false, false, false, true], now);
-        assert!(m.services[3].data.is_some());
     }
     #[test]
     fn auth_failure_does_not_pause_other_service_and_recovers_only_after_credentials_change() {

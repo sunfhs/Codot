@@ -103,7 +103,6 @@ pub fn poll_provider(id: usize) -> Result<UsageData, PollError> {
         2 => crate::anti_local::read()
             .or_else(|| crate::desktop::read(2))
             .ok_or(PollError::RequestFailed),
-        3 => crate::desktop::read(3).ok_or(PollError::RequestFailed),
         _ => Err(PollError::RequestFailed),
     }
 }

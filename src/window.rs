@@ -150,7 +150,6 @@ const IDM_LANG_SIMPLIFIED_CHINESE: u16 = 51;
 const IDM_MODEL_CLAUDE_CODE: u16 = 60;
 const IDM_MODEL_CODEX: u16 = 61;
 const IDM_MODEL_ANTIGRAVITY: u16 = 62;
-const IDM_MODEL_MUSE: u16 = 63;
 const IDM_SHOW_SESSION_WINDOW: u16 = 71;
 const IDM_SHOW_WEEKLY_WINDOW: u16 = 72;
 const IDM_ALERT_OFF: u16 = 80;
@@ -444,9 +443,42 @@ impl Appearance {
     }
 }
 
+fn read_providers<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<Preferences>, D::Error> {
+    let Some(mut v) = Option::<serde_json::Value>::deserialize(de)? else {
+        return Ok(None);
+    };
+    // Beta 5 stored aliases in poll order, independently of panel order.
+    if let Some(rows) = v.pointer_mut("/panel/rows").and_then(|r| r.as_array_mut()) {
+        rows.retain(|key| key != "muse");
+    }
+    if v.pointer("/panel/pinned").and_then(|p| p.as_str()) == Some("muse") {
+        v["panel"]["pinned"] = "codex".into();
+    }
+    if let Some(names) = v.get_mut("aliases").and_then(|a| a.as_array_mut()) {
+        names.truncate(3);
+    }
+    let mut prefs: Preferences = serde_json::from_value(v).map_err(serde::de::Error::custom)?;
+    prefs.normalize();
+    Ok(Some(prefs))
+}
+
+#[test]
+fn legacy_provider_migration() {
+    let file: SettingsFile = serde_json::from_str(r#"{"providers":{
+        "panel":{"rows":["claude","muse","antigravity","codex"],"pinned":"muse"},
+        "aliases":["C","GPT","AG","M"],"claude":true,"codex":false,
+        "antigravity":true,"muse":true,"scale":75}}"#).unwrap();
+    let prefs = file.providers.as_ref().unwrap();
+    assert_eq!(prefs.scale, 75);
+    assert_eq!(prefs.aliases, ["C", "GPT", "AG"]);
+    assert_eq!(prefs.panel.pinned, Service::Claude);
+    assert_eq!(prefs.active(), [Service::Claude, Service::Antigravity]);
+    assert!(!serde_json::to_string(&file).unwrap().contains("muse"));
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct SettingsFile {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "read_providers")]
     providers: Option<Preferences>,
     #[serde(default)]
     tray_offset: i32,
@@ -855,11 +887,7 @@ fn tray_icon_data_from_state() -> Option<tray_icon::TrayIconData> {
             }
             if weekly_only(s) {
                 services.push(service_tooltip(
-                    if s.prefs.panel.pinned == Service::Muse {
-                        "Muse"
-                    } else {
-                        "Antigravity"
-                    },
+                    "Antigravity",
                     "",
                     &weekly_display(s).1,
                     false,
@@ -1099,25 +1127,8 @@ fn effective_poll_interval(state: &AppState) -> u32 {
         .delay_ms(Instant::now(), state.poll_interval_ms)
 }
 
-fn muse_extra(s: &AppState) -> Option<(f64, String)> {
-    if s.prefs.panel.pinned != Service::Muse {
-        return None;
-    }
-    let d = s.monitor.services[Service::Muse.poll_index()]
-        .data
-        .as_ref()?;
-    let used = d.balance_used?;
-    Some((
-        used,
-        format!(
-            "{}%  {}",
-            poller::display_percent(100. - used),
-            d.balance.as_deref()?
-        ),
-    ))
-}
 fn weekly_only(s: &AppState) -> bool {
-    matches!(s.prefs.panel.pinned, Service::Antigravity | Service::Muse)
+    matches!(s.prefs.panel.pinned, Service::Antigravity)
 }
 fn weekly_display(s: &AppState) -> (f64, String) {
     let service = &s.monitor.services[s.prefs.panel.pinned.poll_index()];
@@ -1133,10 +1144,6 @@ fn weekly_display(s: &AppState) -> (f64, String) {
         true,
         poller::UsageWindowKind::Weekly,
     );
-    if let Some(label) = &d.weekly_label {
-        text.truncate(text.find('%').map(|v| v + 1).unwrap_or(text.len()));
-        text.push_str(&format!("  {label}"))
-    }
     quota_refresh::mark_stale(&mut text, service.stale(SystemTime::now()));
     (d.weekly.percentage.unwrap_or_default(), text)
 }
@@ -2251,11 +2258,7 @@ fn update_quota_tooltips() {
                 (
                     s.prefs.panel.pinned.poll_index(),
                     weekly_only(s),
-                    if s.prefs.panel.pinned == Service::Muse {
-                        "Muse"
-                    } else {
-                        "Antigravity"
-                    },
+                    "Antigravity",
                     &s.antigravity_session_text,
                     &s.antigravity_weekly_text,
                 ),
@@ -2360,14 +2363,14 @@ fn render_layered() {
                 s.codex_session_text.clone(),
                 s.codex_weekly_percent,
                 s.codex_weekly_text.clone(),
-                muse_extra(s).map_or(0., |v| v.0),
-                muse_extra(s).map_or_else(|| "--".into(), |v| v.1),
+                0.0,
+                "--".to_owned(),
                 weekly_display(s).0,
                 weekly_display(s).1,
                 s.show_claude_code,
                 s.show_codex,
                 weekly_only(s),
-                muse_extra(s).is_some() || (!weekly_only(s) && s.show_session_window),
+                !weekly_only(s) && s.show_session_window,
                 weekly_only(s) || s.show_weekly_window,
             ),
             None => return,
@@ -2824,7 +2827,6 @@ fn complete_provider_poll(
                 0 => fresh.claude_code = data,
                 1 => fresh.codex = data,
                 2 => fresh.antigravity = data,
-                3 => {}
                 _ => return,
             }
         }
@@ -3768,7 +3770,6 @@ unsafe extern "system" fn wnd_proc(
                     flyout::select_from_menu(hwnd, key);
                 }
                 IDM_MODEL_ANTIGRAVITY => flyout::select_from_menu(hwnd, Service::Antigravity),
-                IDM_MODEL_MUSE => flyout::select_from_menu(hwnd, Service::Muse),
                 IDM_LANG_SYSTEM
                 | IDM_LANG_ENGLISH
                 | IDM_LANG_DUTCH
@@ -4021,20 +4022,6 @@ fn show_context_menu(hwnd: HWND) {
             PCWSTR::from_raw(antigravity_model.as_ptr()),
         );
 
-        let muse_flags = if lock_state()
-            .as_ref()
-            .is_some_and(|s| s.prefs.panel.pinned == Service::Muse)
-        {
-            MF_CHECKED
-        } else {
-            MENU_ITEM_FLAGS(0)
-        };
-        let _ = AppendMenuW(
-            models_menu,
-            muse_flags,
-            IDM_MODEL_MUSE as usize,
-            windows::core::w!("Muse"),
-        );
         let models_label = native_interop::wide_str(strings.models);
         let _ = AppendMenuW(
             menu,
@@ -4480,14 +4467,14 @@ fn paint(hdc: HDC, hwnd: HWND) {
                 s.codex_session_text.clone(),
                 s.codex_weekly_percent,
                 s.codex_weekly_text.clone(),
-                muse_extra(s).map_or(0., |v| v.0),
-                muse_extra(s).map_or_else(|| "--".into(), |v| v.1),
+                0.0,
+                "--".to_owned(),
                 weekly_display(s).0,
                 weekly_display(s).1,
                 s.show_claude_code,
                 s.show_codex,
                 weekly_only(s),
-                muse_extra(s).is_some() || (!weekly_only(s) && s.show_session_window),
+                !weekly_only(s) && s.show_session_window,
                 weekly_only(s) || s.show_weekly_window,
             ),
             None => return,

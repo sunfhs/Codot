@@ -24,16 +24,13 @@ unsafe extern "system" fn collect(h: HWND, ctx: LPARAM) -> BOOL {
                 .to_lowercase()
                 .ends_with(if *id == 0 {
                     "\\claude.exe"
-                } else if *id == 3 {
-                    "\\muse.root.exe"
                 } else {
                     "\\antigravity.exe"
                 })
         {
             let mut title = [0; 512];
             let n = GetWindowTextW(h, &mut title);
-            let t = String::from_utf16_lossy(&title[..n as usize]);
-            if (*id == 3 && t == "Muse") || (*id != 3 && n > 0) {
+            if n > 0 {
                 list.push(h)
             }
         }
@@ -116,8 +113,6 @@ unsafe fn labels(h: HWND) -> windows::core::Result<Vec<String>> {
                 "Weekly limit",
                 "使用状況",
                 "使用情况",
-                "トークン",
-                "使用済",
                 "リセット",
                 "后刷新",
                 "Gemini 模型",
@@ -125,20 +120,13 @@ unsafe fn labels(h: HWND) -> windows::core::Result<Vec<String>> {
                 "weekly limit",
                 "weekly quota",
                 "weekly usage",
-                "tokens left",
                 "used this week",
             ]
             .iter()
             .any(|s| n.contains(s))
             || n.trim_end_matches('%').parse::<u8>().is_ok() && n.ends_with('%')
         {
-            let done = n.contains("残り")
-                && n.contains("トークン")
-                && out.iter().any(|s| s.contains("1週間の上限"));
             out.push(n);
-            if done {
-                break;
-            }
         }
     }
     Ok(out)
@@ -295,84 +283,12 @@ fn parse(id: usize, lines: &[String], now: SystemTime) -> Option<UsageData> {
                 }
             }
         }
-        3 => {
-            let i = lines.iter().position(|s| {
-                s.contains("1週間の上限")
-                    || s.contains("每周上限")
-                    || s.contains("Weekly limit resets")
-            })?;
-            let date = &lines[i];
-            if let Some((m, d)) = date.split_once('月') {
-                let month: u8 = m
-                    .chars()
-                    .rev()
-                    .take_while(|c| c.is_ascii_digit())
-                    .collect::<String>()
-                    .chars()
-                    .rev()
-                    .collect::<String>()
-                    .parse()
-                    .ok()?;
-                let day: u8 = d.split_once('日')?.0.parse().ok()?;
-                if (1..=12).contains(&month) && (1..=31).contains(&day) {
-                    data.weekly_label = Some(format!("{month:02}/{day:02}"));
-                }
-            }
-            if let Some(label) = &data.weekly_label {
-                // Only accept an upcoming date in this weekly window. Hide the old
-                // observation at the start of that day without inventing an hour.
-                let cutoff = (1..=7).find_map(|day| {
-                    let future = now.checked_add(Duration::from_secs(day * 86400))?;
-                    let t = crate::native_interop::system_time_to_local(future)?;
-                    if *label != format!("{:02}/{:02}", t.wMonth, t.wDay) {
-                        return None;
-                    }
-                    future.checked_sub(Duration::from_secs(
-                        t.wHour as u64 * 3600 + t.wMinute as u64 * 60 + t.wSecond as u64,
-                    ))
-                })?;
-                data.weekly.resets_at = Some(cutoff);
-            }
-            let s = lines.get(i + 1)?;
-            let (v, kind) = s.split_once('%')?;
-            if !matches!(kind.trim(), "使用済み" | "已使用" | "used") {
-                return None;
-            }
-            data.weekly.percentage = pct(v);
-            data.weekly.percentage?;
-            if let Some(extra) = lines
-                .get(i + 3)
-                .and_then(|s| s.split_once("残り"))
-                .and_then(|(_, a)| a.split_once("トークン"))
-                .map(|(v, _)| v)
-            {
-                if extra.len() < 20
-                    && extra
-                        .chars()
-                        .all(|c| c.is_ascii_digit() || "億万.,".contains(c))
-                {
-                    let amount = extra
-                        .trim_end_matches(['億', '万'])
-                        .replace(',', "")
-                        .parse::<f64>()
-                        .ok()?;
-                    let used = lines
-                        .get(i + 3)
-                        .and_then(|v| v.split_once('%'))
-                        .and_then(|(v, _)| pct(v));
-                    if amount > 0. && used != Some(100.) {
-                        data.balance = Some(extra.replace('億', "亿"));
-                        data.balance_used = used;
-                    }
-                }
-            }
-        }
         _ => return None,
     }
     Some(data)
 }
 pub fn read(id: usize) -> Option<UsageData> {
-    // Keep COM startup and teardown sequential on the three worker threads.
+    // Keep COM startup and teardown sequential on worker threads.
     // This mutex never guards app state or UI rendering.
     static READ: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _serial = READ.lock().ok()?;
@@ -389,7 +305,7 @@ pub fn read(id: usize) -> Option<UsageData> {
                 }
                 let Ok(rows) = labels(h) else { continue };
                 value = parse(id, &rows, now);
-                if value.is_some() || (id == 3 && delay > 0) {
+                if value.is_some() {
                     break;
                 }
             }
@@ -416,33 +332,9 @@ mod tests {
     #[test]
     #[ignore]
     fn live_quota_probe() {
-        for id in [0, 2, 3] {
+        for id in [0, 2] {
             println!("probe: {id} {:?}", read(id));
         }
-    }
-    #[test]
-    fn weekly_not_balance() {
-        let a = [
-            "1週間の上限は12月19日にリセットされます",
-            "100%使用済み",
-            "追加のトークン",
-            "0%使用済み(残り309億トークン)",
-        ]
-        .map(str::to_owned);
-        let d = parse(3, &a, UNIX_EPOCH + Duration::from_secs(1797519600)).unwrap();
-        assert_eq!(d.weekly.percentage, Some(100.));
-        assert_eq!(d.balance.as_deref(), Some("309亿"));
-        assert_eq!(d.balance_used, Some(0.));
-        let mut zero = a.clone();
-        zero[3] = "100%使用済み(残り0億トークン)".into();
-        assert!(
-            parse(3, &zero, UNIX_EPOCH + Duration::from_secs(1797519600))
-                .unwrap()
-                .balance
-                .is_none()
-        );
-        assert!(d.session.percentage.is_none());
-        assert!(parse(3, &a[2..], SystemTime::now()).is_none());
     }
     #[test]
     fn weekly_remaining() {

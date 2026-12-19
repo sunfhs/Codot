@@ -6,11 +6,10 @@ pub enum Service {
     Codex,
     Claude,
     Antigravity,
-    Muse,
 }
 use Service::*;
 
-pub const DEFAULT_ORDER: [Service; 4] = [Codex, Claude, Antigravity, Muse];
+pub const DEFAULT_ORDER: [Service; 3] = [Codex, Claude, Antigravity];
 
 impl Service {
     pub fn poll_index(self) -> usize {
@@ -18,14 +17,13 @@ impl Service {
             Claude => 0,
             Codex => 1,
             Antigravity => 2,
-            Muse => 3,
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Panel {
-    pub rows: [Service; 4],
+    pub rows: [Service; 3],
     pub pinned: Service,
 }
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
@@ -34,13 +32,11 @@ pub struct Preferences {
     #[serde(default = "full_size")]
     pub scale: u32,
     #[serde(default)]
-    pub aliases: [String; 4],
+    pub aliases: [String; 3],
     pub codex: bool,
     pub claude: bool,
     #[serde(default)]
     pub antigravity: bool,
-    #[serde(default)]
-    pub muse: bool,
 }
 fn full_size() -> u32 {
     100
@@ -79,7 +75,6 @@ impl Preferences {
             claude,
             codex,
             antigravity: false,
-            muse: false,
         };
         prefs.normalize();
         prefs
@@ -91,10 +86,10 @@ impl Preferences {
         }
         self.panel = Panel::restore(&self.panel.rows, Some(self.panel.pinned), self.mask());
     }
-    pub fn mask(&self) -> [bool; 4] {
-        [self.claude, self.codex, self.antigravity, self.muse]
+    pub fn mask(&self) -> [bool; 3] {
+        [self.claude, self.codex, self.antigravity]
     }
-    pub fn polling(&self) -> [bool; 4] {
+    pub fn polling(&self) -> [bool; 3] {
         self.mask()
     }
     pub fn active(&self) -> Vec<Service> {
@@ -112,7 +107,6 @@ impl Preferences {
         match k {
             Claude => self.claude = !self.claude,
             Codex => self.codex = !self.codex,
-            Muse => self.muse = !self.muse,
             Antigravity => self.antigravity = !self.antigravity,
         }
         true
@@ -141,8 +135,8 @@ impl Preferences {
     }
 }
 impl Panel {
-    /// enabled uses the logical service order (Muse at 3), not the display order.
-    pub fn restore(saved: &[Service], pin: Option<Service>, enabled: [bool; 4]) -> Self {
+    /// enabled uses the logical service order, not the display order.
+    pub fn restore(saved: &[Service], pin: Option<Service>, enabled: [bool; 3]) -> Self {
         let mut rows = DEFAULT_ORDER;
         let mut next = 0;
         for &item in saved.iter().chain(DEFAULT_ORDER.iter()) {
@@ -176,7 +170,7 @@ impl Panel {
         true
     }
 
-    pub fn pin(&mut self, item: Service, enabled: [bool; 4]) -> bool {
+    pub fn pin(&mut self, item: Service, enabled: [bool; 3]) -> bool {
         if self.pinned == item || !enabled[item.poll_index()] {
             return false;
         }
@@ -224,13 +218,13 @@ mod tests {
     #[test]
     fn settings_roundtrip_keeps_hidden_slots_and_selection() {
         let mut p = Preferences::new(true, true);
-        p.panel.rows = [Codex, Muse, Claude, Antigravity];
+        p.panel.rows = [Codex, Antigravity, Claude];
         assert!(p.select(Claude));
         assert!(p.reorder(Claude, 0));
-        assert_eq!(p.panel.rows, [Claude, Muse, Codex, Antigravity]);
+        assert_eq!(p.panel.rows, [Claude, Antigravity, Codex]);
         assert!(!p.switch(Claude));
         assert!(p.switch(Codex));
-        assert!(!p.select(Muse));
+        assert!(!p.select(Antigravity));
         assert!(p.switch(Antigravity));
         assert!(p.switch(Antigravity));
         let mut q: Preferences = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
@@ -242,8 +236,8 @@ mod tests {
     }
     #[test]
     fn restore_repairs_missing_and_duplicate_entries() {
-        let p = Panel::restore(&[Claude, Claude], None, [true; 4]);
-        assert_eq!(p.rows, [Claude, Codex, Antigravity, Muse]);
+        let p = Panel::restore(&[Claude, Claude], None, [true; 3]);
+        assert_eq!(p.rows, [Claude, Codex, Antigravity]);
         assert_eq!(p.pinned, Codex);
     }
     #[test]
@@ -264,31 +258,31 @@ mod tests {
     }
     #[test]
     fn legacy_single_service_survives() {
-        let p = Panel::restore(&[], None, [false, false, true, false]);
+        let p = Panel::restore(&[], None, [false, false, true]);
         assert_eq!(p.pinned, Antigravity);
     }
     #[test]
     fn pinned_identity_survives_every_move_and_reload() {
         for pin in DEFAULT_ORDER {
             for item in DEFAULT_ORDER {
-                for dest in 0..4 {
-                    let mut p = Panel::restore(&[], None, [true; 4]);
-                    p.pin(pin, [true; 4]);
+                for dest in 0..3 {
+                    let mut p = Panel::restore(&[], None, [true; 3]);
+                    p.pin(pin, [true; 3]);
                     p.move_to(item, dest);
                     assert_eq!(p.rows[dest], item);
                     assert_eq!(p.pinned, pin);
-                    assert_eq!(p, Panel::restore(&p.rows, Some(pin), [true; 4]));
+                    assert_eq!(p, Panel::restore(&p.rows, Some(pin), [true; 3]));
                 }
             }
         }
     }
     #[test]
     fn stable_order_and_invalid_actions() {
-        let mut p = Panel::restore(&[], None, [true; 4]);
+        let mut p = Panel::restore(&[], None, [true; 3]);
         assert!(p.move_to(Antigravity, 0));
-        assert_eq!(p.rows, [Antigravity, Codex, Claude, Muse]);
+        assert_eq!(p.rows, [Antigravity, Codex, Claude]);
         assert!(!p.move_to(Claude, 4));
-        assert!(!p.pin(Claude, [false, true, true, true]));
+        assert!(!p.pin(Claude, [false, true, true]));
         assert_eq!(p.pinned, Codex);
         assert!(p.move_to(Antigravity, 2));
         assert_eq!(p.rows, DEFAULT_ORDER);

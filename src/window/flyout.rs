@@ -14,7 +14,7 @@ extern "system" {
 
 const WIDTH: i32 = 360;
 const ITEM: i32 = 82;
-const SETTINGS_H: i32 = 436;
+const SETTINGS_H: i32 = 388;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Action {
     More,
@@ -81,7 +81,6 @@ fn name(k: Service) -> &'static str {
         Codex => "GPT 主号",
         Claude => "Claude",
         Antigravity => "Antigravity",
-        Muse => "Muse",
     }
 }
 fn accent(k: Service, dark: bool) -> u32 {
@@ -105,13 +104,6 @@ fn accent(k: Service, dark: bool) -> u32 {
                 0x8ab4f8
             } else {
                 0x1967d2
-            }
-        }
-        Muse => {
-            if dark {
-                0xb6a8ff
-            } else {
-                0x5b45d6
             }
         }
     }
@@ -178,10 +170,7 @@ fn extra_rows(v: &View) -> Vec<(Service, &str, &crate::models::UsageSection, boo
         .collect()
 }
 fn item_height(it: &Item) -> i32 {
-    if it.key == Muse && it.data.as_ref().is_some_and(|d| d.balance.is_some()) {
-        return ITEM;
-    }
-    if matches!(it.key, Antigravity | Muse) {
+    if matches!(it.key, Antigravity) {
         62
     } else {
         ITEM
@@ -247,17 +236,17 @@ fn hit(v: &View, x: i32, y: i32) -> Action {
         if y < 44 && x < 52 {
             return Back;
         }
-        if (48..240).contains(&y) {
+        if (48..192).contains(&y) {
             let k = v.prefs.panel.rows[((y - 48) / 48) as usize];
             if k != v.prefs.panel.pinned {
                 return Switch(k);
             }
         }
         if (16..344).contains(&x) {
-            if (394..424).contains(&y) {
+            if (346..376).contains(&y) {
                 return Action::Position(x < 180);
             }
-            for (top, first) in [(268, 10), (334, 80)] {
+            for (top, first) in [(220, 10), (286, 80)] {
                 if (top..top + 30).contains(&y) {
                     return Command(first + ((x - 16) / 82) as u16);
                 }
@@ -629,7 +618,6 @@ impl Canvas {
             match k {
                 Claude => "C",
                 Codex => "G",
-                Muse => "M",
                 Antigravity => "A",
             },
             4,
@@ -749,11 +737,6 @@ impl Canvas {
                         "Local Antigravity service",
                         "設定 → モデル",
                     ),
-                    Muse => l.text(
-                        "设置 → 通用 · 周额度快照",
-                        "Settings → General",
-                        "設定 → 一般",
-                    ),
                 }
             };
             self.text(56, y + 22, 232, 20, note, 0, self.quiet, DT_LEFT);
@@ -778,7 +761,7 @@ impl Canvas {
         }
         for (top, first, label, values, sel) in [
             (
-                268,
+                220,
                 10,
                 l.text("刷新间隔", "Refresh interval", "更新間隔"),
                 ["1 min", "5 min", "15 min", "1 h"],
@@ -787,7 +770,7 @@ impl Canvas {
                     .position(|n| *n == v.interval),
             ),
             (
-                334,
+                286,
                 80,
                 l.text("低额度提醒", "Low quota alerts", "残量通知"),
                 [l.text("关闭", "Off", "オフ"), "10%", "20%", "30%"],
@@ -807,7 +790,7 @@ impl Canvas {
         }
         self.text(
             16,
-            368,
+            320,
             320,
             22,
             l.text("任务栏位置", "Taskbar position", "タスクバーの位置"),
@@ -815,16 +798,16 @@ impl Canvas {
             self.fg,
             DT_LEFT,
         );
-        self.fill(16, 394, 328, 30, self.layer, 6);
+        self.fill(16, 346, 328, 30, self.layer, 6);
         for (left, x, label) in [
             (true, 16, l.text("左侧", "Left", "左側")),
             (false, 180, l.text("右侧", "Right", "右側")),
         ] {
             if v.left == left {
-                self.fill(x + 2, 396, 160, 26, self.track, 5);
+                self.fill(x + 2, 348, 160, 26, self.track, 5);
             }
-            self.highlight(Action::Position(left), x + 2, 396, 160, 26);
-            self.text(x, 394, 164, 30, label, 0, self.fg, DT_CENTER);
+            self.highlight(Action::Position(left), x + 2, 348, 160, 26);
+            self.text(x, 346, 164, 30, label, 0, self.fg, DT_CENTER);
         }
     }
     fn list(&self, v: &View) {
@@ -913,11 +896,6 @@ impl Canvas {
                     "Open Local Antigravity service",
                     "設定 → モデルを開く",
                 ),
-                Some(_) if k == Muse => l.text(
-                    "请打开 Muse 设置 → 通用",
-                    "Open Muse Settings → General",
-                    "設定 → 一般を開く",
-                ),
                 Some(poller::PollError::RequestFailed) if k == Claude => l.text(
                     "请打开 Claude 桌面版用量页",
                     "Open Claude usage",
@@ -965,7 +943,7 @@ impl Canvas {
                     })
                 };
                 let rows = panel_state::display_rows(
-                    if matches!(k, Antigravity | Muse) {
+                    if matches!(k, Antigravity) {
                         Option::None
                     } else {
                         make(Window::Short, &data.session)
@@ -981,9 +959,7 @@ impl Canvas {
                         .and_then(|t| UNIX_EPOCH.checked_add(Duration::from_secs(t)));
                     let elapsed = data.window_expired(usize::from(weekly), now);
                     expired |= elapsed;
-                    let time = if weekly && !elapsed && data.weekly_label.is_some() {
-                        data.weekly_label.clone().unwrap_or_default()
-                    } else if elapsed {
+                    let time = if elapsed {
                         l.text("待刷新", "Wait", "待機中").to_owned()
                     } else {
                         reset
@@ -1086,42 +1062,6 @@ impl Canvas {
                             }
                         }
                     }
-                }
-                if let Some(balance) = &data.balance {
-                    let yy = y + 52;
-                    self.text(
-                        52,
-                        yy,
-                        33,
-                        20,
-                        l.text("加购", "Extra", "追加"),
-                        0,
-                        self.muted,
-                        DT_LEFT,
-                    );
-                    if let Some(used) = data.balance_used {
-                        let left = 100. - used;
-                        self.fill(86, yy + 8, 154, 4, self.track, 2);
-                        self.fill(
-                            86,
-                            yy + 8,
-                            ((left * 1.54).round() as i32).max(1),
-                            4,
-                            if it.stale { self.quiet } else { color },
-                            2,
-                        );
-                        self.text(
-                            244,
-                            yy,
-                            46,
-                            20,
-                            &format!("{}%", poller::display_percent(left)),
-                            1,
-                            self.fg,
-                            DT_RIGHT,
-                        );
-                    }
-                    self.text(291, yy, 53, 20, balance, 0, self.muted, DT_RIGHT);
                 }
                 self.text(161, y + 5, 104, 26, &label, 0, self.quiet, DT_LEFT);
             } else {
@@ -1496,9 +1436,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 mod layout_tests {
     use super::*;
     #[test]
-    fn muse_height_follows_balance() {
+    fn weekly_height_stays_compact() {
         let mut row = Item {
-            key: Muse,
+            key: Antigravity,
             data: Some(Default::default()),
             time: None,
             busy: false,
@@ -1506,8 +1446,6 @@ mod layout_tests {
             stale: false,
         };
         assert_eq!(item_height(&row), 62);
-        row.data.as_mut().unwrap().balance = Some("309亿".to_owned());
-        assert_eq!(item_height(&row), 82);
         row.data = None;
         assert_eq!(item_height(&row), 62);
     }

@@ -221,9 +221,6 @@ mod tests {
             observed_at: None,
             sampled: [None; 2],
             cached: [false; 2],
-            balance: None,
-            balance_used: None,
-            weekly_label: None,
             additional: Vec::new(),
             session: UsageSection {
                 percentage: Some(session),
