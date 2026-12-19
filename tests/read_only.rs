@@ -4,6 +4,7 @@
 fn quota_polling_is_read_only() {
     for source in [
         include_str!("../src/poller.rs"),
+        include_str!("../src/desktop.rs"),
         include_str!("../src/provider_poll.rs"),
     ] {
         for forbidden in [
@@ -14,6 +15,8 @@ fn quota_polling_is_read_only() {
             "cli_refresh_",
             "daily-cloudcode-pa",
             "sandbox.googleapis.com",
+            "cloudcode-pa.googleapis.com",
+            "CredReadW",
         ] {
             assert!(
                 !source.contains(forbidden),

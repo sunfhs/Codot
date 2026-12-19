@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+mod desktop;
 mod diagnose;
 mod localization;
 mod models;

@@ -150,6 +150,7 @@ const IDM_LANG_SIMPLIFIED_CHINESE: u16 = 51;
 const IDM_MODEL_CLAUDE_CODE: u16 = 60;
 const IDM_MODEL_CODEX: u16 = 61;
 const IDM_MODEL_ANTIGRAVITY: u16 = 62;
+const IDM_MODEL_MUSE: u16 = 63;
 const IDM_SHOW_SESSION_WINDOW: u16 = 71;
 const IDM_SHOW_WEEKLY_WINDOW: u16 = 72;
 const IDM_ALERT_OFF: u16 = 80;
@@ -183,10 +184,10 @@ static SUPPRESS_TRAY_REPOSITION_UNTIL: Mutex<Option<Instant>> = Mutex::new(None)
 /// Current system DPI (96 = 100% scaling, 144 = 150%, 192 = 200%, etc.)
 static CURRENT_DPI: AtomicU32 = AtomicU32::new(96);
 
-/// Scale the compact widget to half its original size at the current DPI.
+/// Keep the reference 13 px face legible at 100% DPI. The previous half-scale assumed a 2x screen.
 fn sc(px: i32) -> i32 {
     let dpi = CURRENT_DPI.load(Ordering::Relaxed);
-    (px as f64 * dpi as f64 / 96.0 / 2.0).round() as i32
+    (px as f64 * (dpi as f64 / 192.0).max(1.0)).round() as i32
 }
 
 /// Re-query the monitor DPI for our window and update the cached value.
@@ -658,22 +659,6 @@ fn service_tooltip(
     format!("{service}: {}", parts.join(" | "))
 }
 
-fn claude_code_menu_label(
-    strings: Strings,
-    language: LanguageId,
-    claude_code_available: bool,
-) -> String {
-    if claude_code_available {
-        strings.claude_code_model.to_string()
-    } else if language == LanguageId::SimplifiedChinese {
-        "Claude Code（需登录 CLI）".to_string()
-    } else if language == LanguageId::Japanese {
-        "Claude Code（CLI ログインが必要）".to_string()
-    } else {
-        "Claude Code (CLI login required)".to_string()
-    }
-}
-
 struct QuotaAlert {
     kind: tray_icon::TrayIconKind,
     title: String,
@@ -718,7 +703,7 @@ fn collect_low_quota_alerts(state: &mut AppState, data: &AppUsageData) -> Vec<Qu
             );
         }
     }
-    if state.show_antigravity {
+    if state.prefs.antigravity {
         if let Some(usage) = data.antigravity.as_ref() {
             append_provider_alerts(
                 &mut alerts,
@@ -861,13 +846,17 @@ fn tray_icon_data_from_state() -> Option<tray_icon::TrayIconData> {
                     s.show_weekly_window,
                 ));
             }
-            if s.show_antigravity {
+            if weekly_only(s) {
                 services.push(service_tooltip(
-                    strings.antigravity_model,
-                    &s.antigravity_session_text,
-                    &s.antigravity_weekly_text,
-                    s.show_session_window,
-                    s.show_weekly_window,
+                    if s.prefs.panel.pinned == Service::Muse {
+                        "Muse"
+                    } else {
+                        "Antigravity"
+                    },
+                    "",
+                    &weekly_display(s).1,
+                    false,
+                    true,
                 ));
             }
             Some(tray_icon::TrayIconData {
@@ -1103,6 +1092,30 @@ fn effective_poll_interval(state: &AppState) -> u32 {
         .delay_ms(Instant::now(), state.poll_interval_ms)
 }
 
+fn weekly_only(s: &AppState) -> bool {
+    matches!(s.prefs.panel.pinned, Service::Antigravity | Service::Muse)
+}
+fn weekly_display(s: &AppState) -> (f64, String) {
+    let service = &s.monitor.services[s.prefs.panel.pinned.poll_index()];
+    let Some(d) = service.data.as_ref() else {
+        return (0., "--".into());
+    };
+    if d.weekly.resets_at.is_some_and(|t| t <= SystemTime::now()) {
+        return (0., "--".into());
+    }
+    let mut text = poller::format_line(
+        &d.weekly,
+        s.language.strings(),
+        true,
+        poller::UsageWindowKind::Weekly,
+    );
+    if let Some(label) = &d.weekly_label {
+        text.truncate(text.find('%').map(|v| v + 1).unwrap_or(text.len()));
+        text.push_str(&format!("  {label}"))
+    }
+    quota_refresh::mark_stale(&mut text, service.stale(SystemTime::now()));
+    (d.weekly.percentage.unwrap_or_default(), text)
+}
 fn refresh_usage_texts(state: &mut AppState) {
     let strings = state.language.strings();
     let show_remaining = state.language.compact_quota();
@@ -1649,20 +1662,20 @@ const SEGMENT_COUNT: i32 = 10;
 const LEFT_DIVIDER_W: i32 = 3;
 const DIVIDER_RIGHT_MARGIN: i32 = 10;
 const LABEL_WIDTH: i32 = 18;
-const LABEL_RIGHT_MARGIN: i32 = 10;
+const LABEL_RIGHT_MARGIN: i32 = 6;
 const BAR_RIGHT_MARGIN: i32 = 4;
 const TEXT_WIDTH: i32 = 110;
 const SIMPLIFIED_CHINESE_LABEL_WIDTH: i32 = 20;
-const SIMPLIFIED_CHINESE_TEXT_WIDTH: i32 = 138;
+const SIMPLIFIED_CHINESE_TEXT_WIDTH: i32 = 100;
 const MODEL_RIGHT_MARGIN: i32 = 3;
 const RIGHT_MARGIN: i32 = 1;
-const WIDGET_HEIGHT: i32 = 46;
+const WIDGET_HEIGHT: i32 = 44;
 
 fn is_drag_handle_point(client_x: i32, client_y: i32) -> bool {
-    let divider_h = sc(25);
-    let divider_top = (sc(WIDGET_HEIGHT) - divider_h) / 2;
+    let divider_h = sc(WIDGET_HEIGHT);
+    let divider_top = 0;
     client_x >= 0
-        && client_x < sc(LEFT_DIVIDER_W)
+        && client_x < sc(LEFT_DIVIDER_W + DIVIDER_RIGHT_MARGIN)
         && client_y >= divider_top
         && client_y < divider_top + divider_h
 }
@@ -1977,7 +1990,7 @@ pub fn run() {
         prefs.normalize();
         settings.show_claude_code = prefs.panel.pinned == Service::Claude;
         settings.show_codex = prefs.panel.pinned == Service::Codex;
-        settings.show_antigravity = false;
+        settings.show_antigravity = prefs.panel.pinned == Service::Antigravity;
         let language_override = settings.language.as_deref().and_then(LanguageId::from_code);
         let language = localization::resolve_language(language_override);
         let install_channel = updater::current_install_channel();
@@ -2160,6 +2173,9 @@ pub fn run() {
         // Initial theme check
         check_theme_change();
 
+        if std::env::args().any(|s| s == "--show-panel") {
+            flyout::toggle(hwnd);
+        }
         // Message loop
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {
@@ -2187,7 +2203,7 @@ fn update_quota_tooltips() {
                 (
                     0,
                     s.show_claude_code,
-                    "Claude Code",
+                    "Claude",
                     &s.session_text,
                     &s.weekly_text,
                 ),
@@ -2199,9 +2215,13 @@ fn update_quota_tooltips() {
                     &s.codex_weekly_text,
                 ),
                 (
-                    2,
-                    s.show_antigravity,
-                    "Antigravity",
+                    s.prefs.panel.pinned.poll_index(),
+                    weekly_only(s),
+                    if s.prefs.panel.pinned == Service::Muse {
+                        "Muse"
+                    } else {
+                        "Antigravity"
+                    },
                     &s.antigravity_session_text,
                     &s.antigravity_weekly_text,
                 ),
@@ -2215,6 +2235,18 @@ fn update_quota_tooltips() {
                     s.language,
                 );
                 let mut text = format!("{name}\n{description}");
+                if let Some(d) = s.monitor.services[id].data.as_ref() {
+                    if let Some(t) = d.observed_at.and_then(native_interop::system_time_to_local) {
+                        text = format!(
+                            "{name}\n{} {:02}/{:02} {:02}:{:02}",
+                            s.language.text("桌面快照", "Desktop snapshot", "取得時刻"),
+                            t.wMonth,
+                            t.wDay,
+                            t.wHour,
+                            t.wMinute
+                        );
+                    }
+                }
                 if s.monitor.services[id].error.is_some() && session == "--" {
                     text.push_str(s.language.text(
                         "\n本服务本次未返回额度。",
@@ -2295,13 +2327,13 @@ fn render_layered() {
                 s.codex_weekly_text.clone(),
                 s.antigravity_session_percent,
                 s.antigravity_session_text.clone(),
-                s.antigravity_weekly_percent,
-                s.antigravity_weekly_text.clone(),
+                weekly_display(s).0,
+                weekly_display(s).1,
                 s.show_claude_code,
                 s.show_codex,
-                s.show_antigravity,
-                s.show_session_window,
-                s.show_weekly_window,
+                weekly_only(s),
+                !weekly_only(s) && s.show_session_window,
+                weekly_only(s) || s.show_weekly_window,
             ),
             None => return,
         }
@@ -2535,11 +2567,7 @@ fn paint_content(
         let _ = DeleteObject(right_brush);
 
         let content_x = sc(LEFT_DIVIDER_W) + sc(DIVIDER_RIGHT_MARGIN);
-        let row_gap = if height < sc(WIDGET_HEIGHT) {
-            sc(2)
-        } else {
-            sc(8)
-        };
+        let row_gap = (height - 2 * appearance.row_height()).clamp(0, sc(2));
         let row1_y = (height - 2 * appearance.row_height() - row_gap).max(0) / 2;
         let row2_y = row1_y + appearance.row_height() + row_gap;
         let single_row_y = (height - appearance.row_height()) / 2;
@@ -2757,6 +2785,7 @@ fn complete_provider_poll(
                 0 => fresh.claude_code = data,
                 1 => fresh.codex = data,
                 2 => fresh.antigravity = data,
+                3 => {}
                 _ => return,
             }
         }
@@ -3271,13 +3300,21 @@ unsafe extern "system" fn wnd_proc(
             let mut state = lock_state();
             if let Some(s) = state.as_mut() {
                 if s.anchor_left {
-                    return LRESULT(0);
+                    if let Some(taskbar) = s.taskbar_hwnd {
+                        if let Some(r) = native_interop::get_taskbar_rect(taskbar) {
+                            s.tray_offset = (tray_left_for_taskbar(taskbar, r)
+                                - r.left
+                                - total_widget_width_for_state(s))
+                            .max(0);
+                        }
+                    }
                 }
                 s.dragging = true;
                 s.drag_start_mouse_x = pt.x;
                 s.drag_start_client_x = client_x;
                 s.drag_start_offset = s.tray_offset;
             }
+            drop(state);
             SetCapture(hwnd);
             LRESULT(0)
         }
@@ -3298,6 +3335,10 @@ unsafe extern "system" fn wnd_proc(
 
                     // Moving mouse left = positive delta = larger offset (further left)
                     let delta = s.drag_start_mouse_x - pt.x;
+                    if s.anchor_left && delta.abs() < sc(3) {
+                        return LRESULT(0);
+                    }
+                    s.anchor_left = false;
                     let mut new_offset = s.drag_start_offset + delta;
 
                     // Clamp: offset >= 0 (can't go right of default)
@@ -3421,6 +3462,16 @@ unsafe extern "system" fn wnd_proc(
                         }
                     }
                 }
+                save_state_settings();
+            }
+            LRESULT(0)
+        }
+        WM_CAPTURECHANGED => {
+            let dragging = lock_state()
+                .as_mut()
+                .is_some_and(|s| std::mem::take(&mut s.dragging));
+            if dragging {
+                position_at_taskbar();
                 save_state_settings();
             }
             LRESULT(0)
@@ -3666,7 +3717,8 @@ unsafe extern "system" fn wnd_proc(
                     };
                     flyout::select_from_menu(hwnd, key);
                 }
-                IDM_MODEL_ANTIGRAVITY => {}
+                IDM_MODEL_ANTIGRAVITY => flyout::select_from_menu(hwnd, Service::Antigravity),
+                IDM_MODEL_MUSE => flyout::select_from_menu(hwnd, Service::Muse),
                 IDM_LANG_SYSTEM
                 | IDM_LANG_ENGLISH
                 | IDM_LANG_DUTCH
@@ -3880,12 +3932,7 @@ fn show_context_menu(hwnd: HWND) {
 
         // Models submenu
         let models_menu = CreatePopupMenu().unwrap();
-        let claude_label = claude_code_menu_label(
-            strings,
-            language,
-            poller::claude_code_credentials_available(),
-        );
-        let claude_model = native_interop::wide_str(&claude_label);
+        let claude_model = native_interop::wide_str("Claude");
         let claude_flags = if show_claude_code {
             MF_CHECKED
         } else {
@@ -3919,11 +3966,25 @@ fn show_context_menu(hwnd: HWND) {
         };
         let _ = AppendMenuW(
             models_menu,
-            antigravity_flags | MF_GRAYED,
+            antigravity_flags,
             IDM_MODEL_ANTIGRAVITY as usize,
             PCWSTR::from_raw(antigravity_model.as_ptr()),
         );
 
+        let muse_flags = if lock_state()
+            .as_ref()
+            .is_some_and(|s| s.prefs.panel.pinned == Service::Muse)
+        {
+            MF_CHECKED
+        } else {
+            MENU_ITEM_FLAGS(0)
+        };
+        let _ = AppendMenuW(
+            models_menu,
+            muse_flags,
+            IDM_MODEL_MUSE as usize,
+            windows::core::w!("Muse"),
+        );
         let models_label = native_interop::wide_str(strings.models);
         let _ = AppendMenuW(
             menu,
@@ -4356,13 +4417,13 @@ fn paint(hdc: HDC, hwnd: HWND) {
                 s.codex_weekly_text.clone(),
                 s.antigravity_session_percent,
                 s.antigravity_session_text.clone(),
-                s.antigravity_weekly_percent,
-                s.antigravity_weekly_text.clone(),
+                weekly_display(s).0,
+                weekly_display(s).1,
                 s.show_claude_code,
                 s.show_codex,
-                s.show_antigravity,
-                s.show_session_window,
-                s.show_weekly_window,
+                weekly_only(s),
+                !weekly_only(s) && s.show_session_window,
+                weekly_only(s) || s.show_weekly_window,
             ),
             None => return,
         }
@@ -4738,22 +4799,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn unavailable_claude_cli_has_an_explicit_menu_label() {
-        assert_eq!(
-            claude_code_menu_label(
-                LanguageId::SimplifiedChinese.strings(),
-                LanguageId::SimplifiedChinese,
-                false,
-            ),
-            "Claude Code（需登录 CLI）"
-        );
-        assert_eq!(
-            claude_code_menu_label(LanguageId::English.strings(), LanguageId::English, true),
-            "Claude Code"
-        );
-    }
-
     fn test_settings_json(language: &str) -> String {
         format!(
             r#"{{
@@ -4875,6 +4920,13 @@ mod tests {
             poll_error_display_label(poller::PollError::RequestFailed, LanguageId::English),
             "ERR"
         );
+    }
+
+    #[test]
+    fn drag_area_covers_padding_without_hijacking_the_label() {
+        assert!(is_drag_handle_point(sc(10), sc(12)));
+        assert!(!is_drag_handle_point(sc(15), sc(12)));
+        assert!(sc(13) >= 13);
     }
 
     #[test]

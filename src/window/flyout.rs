@@ -13,13 +13,15 @@ extern "system" {
 }
 
 const WIDTH: i32 = 360;
-const ITEM: i32 = 88;
-const SETTINGS_H: i32 = 400;
+const ITEM: i32 = 82;
+const SETTINGS_H: i32 = 436;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Action {
     More,
     Prev,
     Next,
+    Hover(Service),
+    Position(bool),
     Pin(Service),
     Handle(Service),
     Refresh,
@@ -76,7 +78,7 @@ fn rect(x: i32, y: i32, w: i32, h: i32) -> RECT {
 }
 fn name(k: Service) -> &'static str {
     match k {
-        Codex => "GPT · Codex",
+        Codex => "GPT 主号",
         Claude => "Claude",
         Antigravity => "Antigravity",
         Muse => "Muse",
@@ -129,6 +131,7 @@ struct View {
     lang: LanguageId,
     interval: u32,
     alert: u8,
+    left: bool,
 }
 fn view() -> View {
     let guard = lock_state();
@@ -143,7 +146,11 @@ fn view() -> View {
                 key,
                 data: p.data.clone(),
                 error: p.error,
-                time: p.history.last_success,
+                time: p
+                    .data
+                    .as_ref()
+                    .and_then(|d| d.observed_at)
+                    .or(p.history.last_success),
                 busy: p.busy(),
                 stale: p.stale(SystemTime::now()),
             })
@@ -156,6 +163,7 @@ fn view() -> View {
         lang: s.language,
         interval: s.poll_interval_ms,
         alert: s.alert_threshold_percent,
+        left: s.anchor_left,
     }
 }
 fn extra_rows(v: &View) -> Vec<(Service, &str, &crate::models::UsageSection, bool)> {
@@ -169,13 +177,33 @@ fn extra_rows(v: &View) -> Vec<(Service, &str, &crate::models::UsageSection, boo
         })
         .collect()
 }
+fn item_height(k: Service) -> i32 {
+    if matches!(k, Antigravity | Muse) {
+        62
+    } else {
+        ITEM
+    }
+}
+fn top(v: &View, i: usize) -> i32 {
+    4 + v
+        .items
+        .iter()
+        .take(i)
+        .map(|a| item_height(a.key))
+        .sum::<i32>()
+}
+fn row_index(v: &View, y: i32) -> usize {
+    (0..v.items.len())
+        .find(|i| y < top(v, i + 1))
+        .unwrap_or(v.items.len())
+}
 fn height(v: &View) -> i32 {
     if ui().extras.is_some() {
         280
     } else if ui().settings {
         SETTINGS_H
     } else {
-        56 + v.items.len() as i32 * ITEM
+        52 + top(v, v.items.len())
     }
 }
 fn actions(v: &View) -> Vec<Action> {
@@ -186,12 +214,13 @@ fn actions(v: &View) -> Vec<Action> {
     if ui().settings {
         a.push(Back);
         for k in v.prefs.panel.rows {
-            if matches!(k, Codex | Claude) && k != v.prefs.panel.pinned {
+            if k != v.prefs.panel.pinned {
                 a.push(Switch(k))
             }
         }
         a.extend((10..14).map(Command));
         a.extend((80..84).map(Command));
+        a.extend([Action::Position(true), Action::Position(false)]);
     } else {
         for item in &v.items {
             a.push(Handle(item.key));
@@ -222,11 +251,14 @@ fn hit(v: &View, x: i32, y: i32) -> Action {
         }
         if (48..240).contains(&y) {
             let k = v.prefs.panel.rows[((y - 48) / 48) as usize];
-            if matches!(k, Claude | Codex) && k != v.prefs.panel.pinned {
+            if k != v.prefs.panel.pinned {
                 return Switch(k);
             }
         }
         if (16..344).contains(&x) {
+            if (394..424).contains(&y) {
+                return Action::Position(x < 180);
+            }
             for (top, first) in [(268, 10), (334, 80)] {
                 if (top..top + 30).contains(&y) {
                     return Command(first + ((x - 16) / 82) as u16);
@@ -243,13 +275,14 @@ fn hit(v: &View, x: i32, y: i32) -> Action {
             };
         }
         if y >= 4 {
-            if let Some(i) = v.items.get(((y - 4) / ITEM) as usize) {
+            if let Some(i) = v.items.get(row_index(&v, y)) {
                 if x < 32 {
                     return Handle(i.key);
                 }
-                if x >= 264 && (y - 4) % ITEM < 36 {
+                if x >= 264 && y - top(v, row_index(v, y)) < 36 {
                     return Pin(i.key);
                 }
+                return Action::Hover(i.key);
             }
         }
     }
@@ -265,7 +298,7 @@ fn sync(host: HWND, edit: impl FnOnce(&mut Preferences) -> bool) {
         }
         s.show_claude_code = s.prefs.panel.pinned == Claude;
         s.show_codex = s.prefs.panel.pinned == Codex;
-        s.show_antigravity = false;
+        s.show_antigravity = s.prefs.panel.pinned == Antigravity;
         let new = s.prefs.polling();
         s.monitor.configure(new, Instant::now());
         s.data = Some(s.monitor.cached());
@@ -312,6 +345,21 @@ fn perform(a: Action) {
                 v.hover = Action::None;
                 v.focus = Action::None;
             });
+            unsafe {
+                place(u.popup, &view());
+            }
+        }
+        Action::Position(left) => {
+            {
+                let mut guard = lock_state();
+                if let Some(s) = guard.as_mut() {
+                    s.anchor_left = left;
+                    s.tray_offset = 0;
+                }
+            }
+            save_state_settings();
+            position_at_taskbar();
+            render_layered();
             unsafe {
                 place(u.popup, &view());
             }
@@ -482,7 +530,7 @@ impl Canvas {
             let face = if n == 16 {
                 w!("Segoe Fluent Icons")
             } else {
-                w!("Microsoft YaHei UI")
+                w!("Segoe UI Variable Text")
             };
             CreateFontW(
                 -px(n),
@@ -657,8 +705,8 @@ impl Canvas {
             let y = 48 + 48 * i as i32;
             let pin = k == v.prefs.panel.pinned;
             let on = v.prefs.mask()[k.poll_index()];
-            let supported = matches!(k, Codex | Claude);
-            if supported && !pin {
+            let supported = !pin;
+            if supported {
                 self.highlight(Switch(k), 6, y, 348, 46)
             }
             self.badge(k, y + 13, v.dark);
@@ -677,19 +725,19 @@ impl Canvas {
                         "ローカルの Codex セッション",
                     ),
                     Claude => l.text(
-                        "Claude Code 登录 · 只读查询",
-                        "Claude Code login · read only",
-                        "Claude Code のログインが必要",
+                        "桌面用量页 · 本地记录",
+                        "Desktop usage / history",
+                        "デスクトップの使用状況",
                     ),
                     Antigravity => l.text(
-                        "暂停接入 · 暂无受支持的来源",
-                        "Paused · no supported source",
-                        "対応する取得方法なし",
+                        "设置 → 驱动模型 · 页面快照",
+                        "Settings → Models",
+                        "設定 → モデル",
                     ),
                     Muse => l.text(
-                        "周额度 · 暂无自动读取来源",
-                        "Weekly · source unavailable",
-                        "週次 · 自動取得は未対応",
+                        "设置 → 通用 · 周额度快照",
+                        "Settings → General",
+                        "設定 → 一般",
                     ),
                 }
             };
@@ -745,17 +793,24 @@ impl Canvas {
         self.text(
             16,
             368,
-            328,
-            26,
-            l.text(
-                "外观、语言和位置可在任务栏右键菜单中调整",
-                "Right-click the widget for appearance and language",
-                "表示と言語は右クリックで変更",
-            ),
-            0,
-            self.quiet,
+            320,
+            22,
+            l.text("任务栏位置", "Taskbar position", "タスクバーの位置"),
+            1,
+            self.fg,
             DT_LEFT,
         );
+        self.fill(16, 394, 328, 30, self.layer, 6);
+        for (left, x, label) in [
+            (true, 16, l.text("左侧", "Left", "左側")),
+            (false, 180, l.text("右侧", "Right", "右側")),
+        ] {
+            if v.left == left {
+                self.fill(x + 2, 396, 160, 26, self.track, 5);
+            }
+            self.highlight(Action::Position(left), x + 2, 396, 160, 26);
+            self.text(x, 394, 164, 30, label, 0, self.fg, DT_CENTER);
+        }
     }
     fn list(&self, v: &View) {
         let l = v.lang;
@@ -764,35 +819,50 @@ impl Canvas {
         let mut valid = 0;
         for (i, it) in v.items.iter().enumerate() {
             let k = it.key;
-            let y = 4 + i as i32 * ITEM;
+            let y = top(v, i);
             let color = accent(k, v.dark);
             let pinned = v.prefs.panel.pinned == k;
-            let over = matches!(u.hover,Pin(a)|Handle(a) if a==k)
+            let over = matches!(u.hover,Pin(a)|Handle(a)|Action::Hover(a) if a==k)
                 || matches!(u.focus,Pin(a)|Handle(a) if a==k);
             if i > 0 {
-                self.fill(54, y, 290, 1, self.track, 0)
+                self.fill(52, y, 296, 1, if v.dark { 0x3e3e3e } else { 0xe5e5e5 }, 0)
             }
-            if u.pressed == Handle(k) {
-                self.fill(6, y + 2, 348, ITEM - 4, self.hover, 5)
+            if over || u.pressed == Handle(k) {
+                self.fill(6, y + 2, 348, item_height(k) - 4, self.hover, 5)
             }
             if pinned {
                 self.fill(3, y + 10, 3, 16, color, 2)
             }
-            self.highlight(Handle(k), 6, y + 5, 22, 26);
-            for col in 0..2 {
-                for row in 0..3 {
-                    self.fill(
-                        13 + 5 * col,
-                        y + 12 + 5 * row,
-                        2,
-                        2,
-                        if over { self.fg } else { self.quiet },
-                        1,
-                    )
+            if over {
+                self.highlight(Handle(k), 6, y + 5, 22, 26);
+                for col in 0..2 {
+                    for row in 0..3 {
+                        self.fill(
+                            13 + 5 * col,
+                            y + 12 + 5 * row,
+                            2,
+                            2,
+                            if over { self.fg } else { self.quiet },
+                            1,
+                        )
+                    }
                 }
             }
             self.badge(k, y + 10, v.dark);
-            self.text(54, y + 4, 200, 28, name(k), 2, self.fg, DT_LEFT);
+            self.text(
+                52,
+                y + 6,
+                154,
+                24,
+                if k == Codex {
+                    l.text("GPT 主号", "GPT · Codex", "GPT メイン")
+                } else {
+                    name(k)
+                },
+                2,
+                self.fg,
+                DT_LEFT,
+            );
             self.highlight(Pin(k), 266, y + 4, 82, 28);
             if pinned {
                 self.text(
@@ -806,19 +876,37 @@ impl Canvas {
                     DT_RIGHT,
                 )
             }
-            self.text(
-                316,
-                y + 4,
-                30,
-                28,
-                if pinned { "\u{e840}" } else { "\u{e718}" },
-                3,
-                if pinned { color } else { self.quiet },
-                DT_CENTER,
-            );
+            if pinned || over {
+                self.text(
+                    316,
+                    y + 4,
+                    30,
+                    28,
+                    if pinned { "\u{e840}" } else { "\u{e718}" },
+                    3,
+                    if pinned { color } else { self.quiet },
+                    DT_CENTER,
+                );
+            }
             let status = match it.error {
+                Some(_) if it.data.is_some() && k != Codex => l.text("快照", "Saved", "記録"),
+                Some(_) if k == Antigravity => l.text(
+                    "请打开 Antigravity 设置 → 驱动模型",
+                    "Open Settings → Models",
+                    "設定 → モデルを開く",
+                ),
+                Some(_) if k == Muse => l.text(
+                    "请打开 Muse 设置 → 通用",
+                    "Open Muse Settings → General",
+                    "設定 → 一般を開く",
+                ),
+                Some(poller::PollError::RequestFailed) if k == Claude => l.text(
+                    "请打开 Claude 桌面版用量页",
+                    "Open Claude usage",
+                    "Claude 使用状況を開く",
+                ),
                 Some(poller::PollError::NoCredentials) if k == Claude => l.text(
-                    "未检测到 Claude Code 登录",
+                    "在 Claude Code 中登录后自动更新",
                     "Sign in to Claude Code",
                     "Claude Code にログインしてください",
                 ),
@@ -859,19 +947,25 @@ impl Canvas {
                     })
                 };
                 let rows = panel_state::display_rows(
-                    make(Window::Short, &data.session),
+                    if matches!(k, Antigravity | Muse) {
+                        Option::None
+                    } else {
+                        make(Window::Short, &data.session)
+                    },
                     make(Window::Week, &data.weekly),
                 );
                 let mut expired = false;
                 for (j, r) in rows.iter().enumerate() {
-                    let yy = y + 33 + j as i32 * 22;
+                    let yy = y + 32 + j as i32 * 20;
                     let weekly = r.window == Window::Week;
                     let reset = r
                         .reset_unix
                         .and_then(|t| UNIX_EPOCH.checked_add(Duration::from_secs(t)));
                     let elapsed = reset.is_some_and(|d| d <= now);
                     expired |= elapsed;
-                    let time = if elapsed {
+                    let time = if weekly && !elapsed && data.weekly_label.is_some() {
+                        data.weekly_label.clone().unwrap_or_default()
+                    } else if elapsed {
                         l.text("待刷新", "Wait", "待機中").to_owned()
                     } else {
                         reset
@@ -891,7 +985,7 @@ impl Canvas {
                         _ => color,
                     };
                     self.text(
-                        54,
+                        52,
                         yy,
                         26,
                         20,
@@ -935,27 +1029,50 @@ impl Canvas {
                     valid += 1
                 }
                 let mut label = status.to_string();
-                if it.stale {
+                if it.stale || data.observed_at.is_some() {
                     if let Some(t) = it.time.and_then(native_interop::system_time_to_local) {
-                        label = format!("{} {:02}:{:02}", status, t.wHour, t.wMinute)
+                        let source = if status.is_empty() {
+                            l.text("快照", "Read", "取得").to_string()
+                        } else {
+                            status.to_string()
+                        };
+                        label = format!("{} {:02}:{:02}", source, t.wHour, t.wMinute)
                     }
                 }
-                self.text(161, y + 5, 104, 26, &label, 0, self.quiet, DT_LEFT);
-            } else {
+                if let Some(balance) = &data.balance {
+                    self.text(
+                        100,
+                        y + 5,
+                        98,
+                        26,
+                        &format!("{} {balance}", l.text("加购", "Extra", "追加")),
+                        0,
+                        self.muted,
+                        DT_LEFT,
+                    );
+                }
                 self.text(
-                    54,
-                    y + 34,
-                    290,
-                    36,
-                    status,
+                    if k == Muse { 193 } else { 161 },
+                    y + 5,
+                    if k == Muse { 86 } else { 104 },
+                    26,
+                    &label,
                     0,
-                    if it.error.is_some() {
-                        self.warning
-                    } else {
-                        self.muted
-                    },
+                    self.quiet,
                     DT_LEFT,
                 );
+            } else {
+                let short = match it.error {
+                    Some(poller::PollError::NoCredentials) => {
+                        l.text("未登录", "Sign in", "未ログイン")
+                    }
+                    Some(poller::PollError::AuthRequired | poller::PollError::TokenExpired) => {
+                        l.text("授权失效", "Expired", "期限切れ")
+                    }
+                    _ => "",
+                };
+                self.text(140, y + 6, 116, 24, short, 0, self.warning, DT_LEFT);
+                self.text(52, y + 34, 292, 26, status, 0, self.muted, DT_LEFT);
             }
         }
         if let Some(n) = u.target {
@@ -964,7 +1081,7 @@ impl Canvas {
             } else {
                 n
             };
-            self.fill(12, 4 + pos as i32 * ITEM, 336, 2, self.fg, 1);
+            self.fill(12, top(v, pos), 336, 2, self.fg, 1);
         }
         let y = height(v) - 48;
         self.fill(0, y, WIDTH, 48, self.layer, 0);
@@ -980,7 +1097,7 @@ impl Canvas {
                 .unwrap_or_default();
             format!(
                 "{}  ·  {:02}:{:02}",
-                l.text("全部已更新", "Updated", "更新済み"),
+                l.text("最早采样", "Oldest sample", "最古の取得"),
                 t.wHour,
                 t.wMinute
             )
@@ -993,6 +1110,19 @@ impl Canvas {
             )
         };
         let count = extra_rows(v).len();
+        let msg = if let Some(item) = v
+            .items
+            .iter()
+            .find(|it| it.error == Some(poller::PollError::NoCredentials))
+        {
+            format!(
+                "{msg}  ·  {} {}",
+                name(item.key),
+                l.text("未登录", "signed out", "未ログイン")
+            )
+        } else {
+            msg
+        };
         self.text(
             16,
             y,
@@ -1056,7 +1186,7 @@ unsafe fn context(h: HWND, y: i32) {
     if ui().settings || ui().extras.is_some() || y < 4 {
         return;
     }
-    let i = ((y - 4) / ITEM) as usize;
+    let i = row_index(&v, y);
     let Some(it) = v.items.get(i) else { return };
     let k = it.key;
     let l = v.lang;
@@ -1129,7 +1259,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             if let Handle(k) = u.pressed {
                 if u.moved || (y - u.mouse_y).abs() >= 4 {
                     let target = if (0..WIDTH).contains(&x) && y >= 4 && y < height(&v) - 48 {
-                        Some(((y - 4) / ITEM) as usize)
+                        Some(row_index(&v, y))
                     } else {
                         None
                     };
@@ -1160,7 +1290,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             cancel();
             if let Handle(k) = u.pressed {
                 if u.moved && (0..WIDTH).contains(&x) && y >= 4 && y < height(&v) - 48 {
-                    reorder(k, ((y - 4) / ITEM) as usize)
+                    reorder(k, row_index(&v, y))
                 }
             } else if a == u.pressed {
                 perform(a)

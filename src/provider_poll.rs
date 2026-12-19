@@ -39,7 +39,7 @@ pub struct Completion {
     pub successful: bool,
 }
 pub struct Monitor {
-    pub services: [Service; 3],
+    pub services: [Service; 4],
 }
 
 fn is_auth(error: PollError) -> bool {
@@ -52,9 +52,7 @@ fn watch_mode(id: usize, error: PollError) -> CredentialWatchMode {
     if id == 1 {
         return CredentialWatchMode::Codex;
     }
-    if id == 2 {
-        CredentialWatchMode::Antigravity
-    } else if error == PollError::NoCredentials {
+    if error == PollError::NoCredentials {
         CredentialWatchMode::AllSources
     } else {
         CredentialWatchMode::ActiveSource
@@ -137,14 +135,14 @@ pub fn launch(
 }
 
 impl Monitor {
-    pub fn new(enabled: [bool; 3], now: Instant) -> Self {
+    pub fn new<const N: usize>(enabled: [bool; N], now: Instant) -> Self {
         Self {
             services: std::array::from_fn(|id| Service {
                 data: None,
                 history: History::default(),
                 error: None,
                 interval_ms: 900_000,
-                enabled: enabled[id],
+                enabled: enabled.get(id).copied().unwrap_or(false),
                 generation: 0,
                 in_flight: None,
                 next_ticket: 0,
@@ -157,7 +155,7 @@ impl Monitor {
             }),
         }
     }
-    pub fn configure(&mut self, enabled: [bool; 3], now: Instant) {
+    pub fn configure<const N: usize>(&mut self, enabled: [bool; N], now: Instant) {
         for (service, enabled) in self.services.iter_mut().zip(enabled) {
             if service.enabled != enabled {
                 if !enabled {
@@ -246,7 +244,32 @@ impl Monitor {
         let mut notify_auth = false;
         let mut successful = false;
         match attempt.result {
-            Some(Ok(data)) => {
+            Some(Ok(mut data)) => {
+                // Re-reading an unchanged page does not advance the sampling time or the reset.
+                if let Some(old) = s
+                    .data
+                    .as_ref()
+                    .filter(|old| old.observed_at.is_some() && data.observed_at.is_some())
+                {
+                    if data.observed_at < old.observed_at
+                        && old
+                            .observed_at
+                            .and_then(|t| wall.duration_since(t).ok())
+                            .is_some_and(|age| age.as_secs() < 18000)
+                    {
+                        data = old.clone();
+                    } else if (job.id >= 2
+                        || (data.session.percentage == old.session.percentage
+                            && old.session.resets_at.is_some()
+                            && data.session.resets_at == old.session.resets_at))
+                        && old.weekly.percentage == data.weekly.percentage
+                        && old.weekly_label == data.weekly_label
+                        && old.balance == data.balance
+                    {
+                        data.observed_at = old.observed_at;
+                        data.weekly.resets_at = old.weekly.resets_at;
+                    }
+                }
                 successful = true;
                 s.retries = 0;
                 s.error = None;
@@ -264,7 +287,7 @@ impl Monitor {
                 if let Some(reset_ms) = next_reset_ms(&data, wall) {
                     s.interval_ms = s.interval_ms.min(reset_ms);
                 }
-                if job.id == 0 {
+                if job.id == 0 && data.observed_at.is_none() {
                     s.interval_ms = s.interval_ms.max(300_000);
                 }
                 s.history.record_success(wall, s.interval_ms);
@@ -304,6 +327,9 @@ impl Monitor {
                 s.interval_ms = base;
             }
         }
+        if job.id >= 2 && s.error == Some(PollError::RequestFailed) && s.retries == 1 {
+            s.interval_ms = 6_000;
+        }
         s.due = if s.forced {
             s.retry_not_before.map_or(now, |deadline| deadline.max(now))
         } else {
@@ -324,7 +350,7 @@ impl Monitor {
             if let Some(reset_ms) = s.data.as_ref().and_then(|data| next_reset_ms(data, wall)) {
                 s.interval_ms = s.interval_ms.min(reset_ms);
             }
-            if id == 0 {
+            if id == 0 && s.data.as_ref().is_none_or(|d| d.observed_at.is_none()) {
                 s.interval_ms = s.interval_ms.max(300_000);
             }
             s.history.expected_interval_ms = s.interval_ms;
@@ -773,6 +799,18 @@ mod tests {
         assert_eq!(new.id, 1);
         assert!(!complete(&mut m, &old, Ok(usage(95.0)), now, wall).accepted);
         assert!(complete(&mut m, &new, Ok(usage(25.0)), now, wall).accepted);
+    }
+    #[test]
+    fn muse_is_independent_from_antigravity() {
+        let now = Instant::now();
+        let mut m = Monitor::new([false, false, true, true], now);
+        let mut ids = m.plan(now).iter().map(|j| j.id).collect::<Vec<_>>();
+        ids.sort();
+        assert_eq!(ids, vec![2, 3]);
+        m.services[3].data = Some(usage(78.));
+        assert!(m.cached().antigravity.is_none());
+        m.configure([false, false, false, true], now);
+        assert!(m.services[3].data.is_some());
     }
     #[test]
     fn auth_failure_does_not_pause_other_service_and_recovers_only_after_credentials_change() {

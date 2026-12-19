@@ -9,6 +9,9 @@ pub struct UsageSection {
 
 #[derive(Clone, Debug, Default)]
 pub struct UsageData {
+    pub observed_at: Option<SystemTime>,
+    pub balance: Option<String>,
+    pub weekly_label: Option<String>,
     pub additional: Vec<(String, UsageSection)>,
     pub session: UsageSection,
     pub weekly: UsageSection,

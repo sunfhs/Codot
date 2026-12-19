@@ -33,6 +33,10 @@ pub struct Preferences {
     pub panel: Panel,
     pub codex: bool,
     pub claude: bool,
+    #[serde(default)]
+    pub antigravity: bool,
+    #[serde(default)]
+    pub muse: bool,
 }
 impl Preferences {
     pub fn new(claude: bool, codex: bool) -> Self {
@@ -43,21 +47,23 @@ impl Preferences {
             },
             claude,
             codex,
+            antigravity: false,
+            muse: false,
         };
         prefs.normalize();
         prefs
     }
     pub fn normalize(&mut self) {
-        if !self.claude && !self.codex {
+        if !self.mask().contains(&true) {
             self.codex = true;
         }
         self.panel = Panel::restore(&self.panel.rows, Some(self.panel.pinned), self.mask());
     }
     pub fn mask(&self) -> [bool; 4] {
-        [self.claude, self.codex, false, false]
+        [self.claude, self.codex, self.antigravity, self.muse]
     }
-    pub fn polling(&self) -> [bool; 3] {
-        [self.claude, self.codex, false]
+    pub fn polling(&self) -> [bool; 4] {
+        self.mask()
     }
     pub fn active(&self) -> Vec<Service> {
         self.panel
@@ -74,7 +80,8 @@ impl Preferences {
         match k {
             Claude => self.claude = !self.claude,
             Codex => self.codex = !self.codex,
-            _ => return false,
+            Muse => self.muse = !self.muse,
+            Antigravity => self.antigravity = !self.antigravity,
         }
         true
     }
@@ -102,7 +109,7 @@ impl Preferences {
     }
 }
 impl Panel {
-    /// enabled uses the logical service order (Muse reserved at 3, never index the legacy 3-slot Monitor), not the display order.
+    /// enabled uses the logical service order (Muse at 3), not the display order.
     pub fn restore(saved: &[Service], pin: Option<Service>, enabled: [bool; 4]) -> Self {
         let mut rows = DEFAULT_ORDER;
         let mut next = 0;
@@ -176,7 +183,8 @@ mod tests {
         assert!(!p.switch(Claude));
         assert!(p.switch(Codex));
         assert!(!p.select(Muse));
-        assert!(!p.switch(Antigravity));
+        assert!(p.switch(Antigravity));
+        assert!(p.switch(Antigravity));
         let mut q: Preferences = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
         q.normalize();
         assert_eq!(q.panel, p.panel);

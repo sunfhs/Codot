@@ -1,7 +1,7 @@
 use crate::native_interop::Color;
 
 pub const SIZE: i32 = 16;
-pub const RIGHT_MARGIN: i32 = 5;
+pub const RIGHT_MARGIN: i32 = 0;
 
 pub fn codex_color(is_dark: bool) -> Color {
     Color::from_hex(if is_dark { "#34D399" } else { "#0F8F70" })

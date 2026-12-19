@@ -218,6 +218,9 @@ mod tests {
 
     fn usage(session: f64, weekly: f64) -> UsageData {
         UsageData {
+            observed_at: None,
+            balance: None,
+            weekly_label: None,
             additional: Vec::new(),
             session: UsageSection {
                 percentage: Some(session),
