@@ -11,21 +11,21 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$Repository = 'sunfhs/codex-usage-compact'
-$InstallDirectory = Join-Path $env:LOCALAPPDATA 'Programs\CodexUsage'
-$TargetPath = Join-Path $InstallDirectory 'codex-usage.exe'
+$Repository = 'sunfhs/codot'
+$InstallDirectory = Join-Path $env:LOCALAPPDATA 'Programs\Codot'
+$TargetPath = Join-Path $InstallDirectory 'Codot.exe'
 $InstalledUninstaller = Join-Path $InstallDirectory 'uninstall.ps1'
-$ShortcutPath = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Codex Usage.lnk'
-$DesktopShortcutPath = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Codex Usage.lnk'
-$UninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CodexUsage'
+$ShortcutPath = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Codot.lnk'
+$DesktopShortcutPath = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Codot.lnk'
+$UninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Codot'
 $RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-$TempDirectory = Join-Path ([IO.Path]::GetTempPath()) ('codex-usage-install-' + [Guid]::NewGuid().ToString('N'))
+$TempDirectory = Join-Path ([IO.Path]::GetTempPath()) ('Codot-install-' + [Guid]::NewGuid().ToString('N'))
 
 $StartupWasEnabled = $false
 $ExistingStartup = $null
 if (Test-Path -LiteralPath $RunKey) {
     $ExistingStartup = try {
-        Get-ItemPropertyValue -Path $RunKey -Name 'CodexUsage' -ErrorAction Stop
+        Get-ItemPropertyValue -Path $RunKey -Name 'Codot' -ErrorAction Stop
     }
     catch {
         $null
@@ -52,13 +52,13 @@ function Invoke-ReleaseDownload {
         [Parameter(Mandatory = $true)][string]$Destination
     )
 
-    Invoke-WebRequest -UseBasicParsing -Headers @{ 'User-Agent' = 'CodexUsage-Installer' } -Uri $Url -OutFile $Destination
+    Invoke-WebRequest -UseBasicParsing -Headers @{ 'User-Agent' = 'Codot-Installer' } -Uri $Url -OutFile $Destination
 }
 
 New-Item -ItemType Directory -Force -Path $TempDirectory | Out-Null
 
 try {
-    $StagedExecutable = Join-Path $TempDirectory 'codex-usage.exe'
+    $StagedExecutable = Join-Path $TempDirectory 'Codot.exe'
     $StagedUninstaller = Join-Path $TempDirectory 'uninstall.ps1'
 
     if ($SourcePath) {
@@ -79,11 +79,11 @@ try {
             "https://api.github.com/repos/$Repository/releases/latest"
         }
 
-        $Release = Invoke-RestMethod -UseBasicParsing -Headers @{ 'User-Agent' = 'CodexUsage-Installer' } -Uri $ApiUrl
-        $ExecutableUrl = Get-ReleaseAsset -Release $Release -Name 'codex-usage.exe'
-        $ChecksumUrl = Get-ReleaseAsset -Release $Release -Name 'codex-usage.exe.sha256'
+        $Release = Invoke-RestMethod -UseBasicParsing -Headers @{ 'User-Agent' = 'Codot-Installer' } -Uri $ApiUrl
+        $ExecutableUrl = Get-ReleaseAsset -Release $Release -Name 'Codot.exe'
+        $ChecksumUrl = Get-ReleaseAsset -Release $Release -Name 'Codot.exe.sha256'
         $UninstallerUrl = Get-ReleaseAsset -Release $Release -Name 'uninstall.ps1'
-        $ChecksumPath = Join-Path $TempDirectory 'codex-usage.exe.sha256'
+        $ChecksumPath = Join-Path $TempDirectory 'Codot.exe.sha256'
 
         Invoke-ReleaseDownload -Url $ExecutableUrl -Destination $StagedExecutable
         Invoke-ReleaseDownload -Url $ChecksumUrl -Destination $ChecksumPath
@@ -101,9 +101,43 @@ try {
         throw "SHA256 mismatch. Expected $ExpectedSha256 but downloaded $ActualSha256."
     }
 
+    $Product = (Get-Item -LiteralPath $StagedExecutable).VersionInfo
+    if ($Product.ProductName -ne 'Codot' -or $Product.CompanyName -ne 'sunfhs' -or $Product.OriginalFilename -ne 'Codot.exe') {
+        throw 'Expected a Codot executable.'
+    }
+    $Shell = New-Object -ComObject WScript.Shell
+    foreach ($LinkPath in @($ShortcutPath, $DesktopShortcutPath)) {
+        if ((Test-Path -LiteralPath $LinkPath) -and $Shell.CreateShortcut($LinkPath).TargetPath -ne $TargetPath) {
+            throw "Unrelated shortcut at $LinkPath"
+        }
+    }
+    if ($ExistingStartup -and $ExistingStartup.Trim('"') -ne $TargetPath) { throw 'Unrelated Codot login item.' }
+    if (Test-Path -LiteralPath $UninstallKey) {
+        $Old = Get-ItemProperty -LiteralPath $UninstallKey
+        if ($Old.Publisher -ne 'sunfhs' -or $Old.DisplayIcon -ne $TargetPath) { throw 'Unrelated uninstall entry.' }
+    }
+    if (Test-Path -LiteralPath $InstallDirectory) {
+        if ((Get-Item -LiteralPath $InstallDirectory).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'Refusing a linked installation directory.'
+        }
+        foreach ($File in @($TargetPath, $InstalledUninstaller, "$TargetPath.new", "$TargetPath.old")) {
+            if ((Test-Path -LiteralPath $File) -and ((Get-Item -LiteralPath $File).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw "Refusing a linked file at $File"
+            }
+        }
+        if ((Test-Path -LiteralPath "$TargetPath.new") -or (Test-Path -LiteralPath "$TargetPath.old")) { throw 'Conflicting backup file.' }
+        if (Test-Path -LiteralPath $TargetPath) {
+            $Prior = (Get-Item -LiteralPath $TargetPath).VersionInfo
+            if (!(Test-Path -LiteralPath $UninstallKey) -or $Prior.ProductName -ne 'Codot' -or $Prior.CompanyName -ne 'sunfhs' -or $Prior.OriginalFilename -ne 'Codot.exe') {
+                throw 'Unrelated executable.'
+            }
+        }
+        if ((Test-Path -LiteralPath $InstalledUninstaller) -and (!(Test-Path -LiteralPath $UninstallKey) -or
+            $Old.HelperHash -ne (Get-FileHash -LiteralPath $InstalledUninstaller).Hash)) { throw 'Unrecognized uninstall helper.' }
+    }
     New-Item -ItemType Directory -Force -Path $InstallDirectory | Out-Null
 
-    Get-CimInstance Win32_Process -Filter "Name='codex-usage.exe'" -ErrorAction SilentlyContinue |
+    Get-CimInstance Win32_Process -Filter "Name='Codot.exe'" -ErrorAction SilentlyContinue |
         Where-Object { $_.ExecutablePath -eq $TargetPath } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 
@@ -138,7 +172,8 @@ try {
 
         New-Item -Path $UninstallKey -Force | Out-Null
         $UninstallCommand = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$InstalledUninstaller`""
-        Set-ItemProperty -Path $UninstallKey -Name DisplayName -Value 'Codex Usage Compact'
+        Set-ItemProperty -Path $UninstallKey -Name DisplayName -Value 'Codot'
+        Set-ItemProperty -Path $UninstallKey -Name HelperHash -Value (Get-FileHash -LiteralPath $InstalledUninstaller).Hash
         Set-ItemProperty -Path $UninstallKey -Name DisplayVersion -Value $InstalledVersion
         Set-ItemProperty -Path $UninstallKey -Name Publisher -Value 'sunfhs'
         Set-ItemProperty -Path $UninstallKey -Name DisplayIcon -Value $TargetPath
@@ -149,9 +184,8 @@ try {
         Set-ItemProperty -Path $UninstallKey -Name NoModify -Type DWord -Value 1
         Set-ItemProperty -Path $UninstallKey -Name NoRepair -Type DWord -Value 1
 
-        Set-ItemProperty -Path $RunKey -Name 'CodexUsage' -Value ('"' + $TargetPath + '"')
+        Set-ItemProperty -Path $RunKey -Name 'Codot' -Value ('"' + $TargetPath + '"')
 
-        $Shell = New-Object -ComObject WScript.Shell
         foreach ($LinkPath in @($ShortcutPath, $DesktopShortcutPath)) {
             $ShortcutDirectory = Split-Path -Parent $LinkPath
             New-Item -ItemType Directory -Force -Path $ShortcutDirectory | Out-Null
@@ -159,7 +193,7 @@ try {
             $Shortcut.TargetPath = $TargetPath
             $Shortcut.WorkingDirectory = $InstallDirectory
             $Shortcut.IconLocation = "$TargetPath,0"
-            $Shortcut.Description = 'Codex Usage'
+            $Shortcut.Description = 'Codot'
             $Shortcut.Save()
         }
 
@@ -176,7 +210,7 @@ try {
             Move-Item -LiteralPath $BackupPath -Destination $TargetPath -Force
         }
         if ($StartupWasEnabled -and $ExistingStartup) {
-            Set-ItemProperty -Path $RunKey -Name 'CodexUsage' -Value $ExistingStartup
+            Set-ItemProperty -Path $RunKey -Name 'Codot' -Value $ExistingStartup
         }
         throw
     }
@@ -187,7 +221,7 @@ try {
         Start-Process -FilePath $TargetPath -WorkingDirectory $InstallDirectory -WindowStyle Hidden
     }
 
-    Write-Output "Codex Usage $InstalledVersion installed to $InstallDirectory"
+    Write-Output "Codot $InstalledVersion installed to $InstallDirectory"
     Write-Output "SHA256: $ActualSha256"
 }
 finally {

@@ -148,7 +148,7 @@ pub fn renew_if_needed() -> bool {
             "before_expiry_ms": before, "after_expiry_ms": after
         });
         let _ = fs::write(
-            dir.join("CodexUsage/claude-renewal.json"),
+            dir.join("Codot/claude-renewal.json"),
             report.to_string(),
         );
     }

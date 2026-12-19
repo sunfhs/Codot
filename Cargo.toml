@@ -1,20 +1,24 @@
 [package]
-name = "codex-usage"
+name = "codot"
 version = "2.0.0-beta.11"
 edition = "2021"
 license = "MIT"
-description = "Compact transparent Windows taskbar monitor for Codex quota"
+description = "Codot taskbar usage monitor"
 homepage = "https://github.com/sunfhs/codot"
 repository = "https://github.com/sunfhs/codot"
 
 [package.metadata.winres]
-CompanyName = "Ray"
-ProductName = "Codex Usage Compact"
-FileDescription = "Lightweight Codex usage monitor for Windows"
-OriginalFilename = "codex-usage.exe"
-InternalName = "CodexUsage"
-Comments = "Derived from Claude Code Usage Monitor under the MIT License"
+CompanyName = "sunfhs"
+ProductName = "Codot"
+FileDescription = "Codot"
+OriginalFilename = "Codot.exe"
+InternalName = "Codot"
+Comments = "Codot"
 LegalCopyright = "Original copyright (C) 2026 Code Zeno Pty Ltd; modifications (C) 2026 Ray"
+
+[[bin]]
+name = "Codot"
+path = "src/main.rs"
 
 [dependencies]
 ureq = { version = "2", default-features = false, features = ["native-tls", "json", "proxy-from-env"] }

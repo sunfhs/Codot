@@ -1,4 +1,4 @@
-# Codex Usage Compact
+# Codot
 
 一个直接嵌在 **Windows 任务栏** 的 Codex 额度小组件。两行数据一直可见：5 小时剩余额度、每周剩余额度，以及对应的恢复时间。
 
@@ -10,7 +10,7 @@
 
 ## 下载和安装
 
-前往 [最新发布版](https://github.com/sunfhs/codex-usage-compact/releases/latest)，下载 `codex-usage-compact-v1.1.0-windows-x64.zip`，解压到一个文件夹，然后双击 `install.cmd`。
+前往 [最新发布版](https://github.com/sunfhs/codot/releases/latest)，选择对应的 Codot Windows x64 安装包，解压到一个文件夹，然后双击 `install.cmd`。
 
 安装器会校验 SHA-256，安装到当前用户目录，创建快捷方式，**启用开机自启动并在后台启动**。无需管理员权限。请先在本机 Codex 桌面版或 CLI 登录自己的 ChatGPT 账号。
 
@@ -73,13 +73,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\package.ps1
 
 ## 卸载
 
-在 Windows“设置 → 应用 → 已安装的应用”中卸载 **Codex Usage Compact**；或者运行：
+在 Windows“设置 → 应用 → 已安装的应用”中卸载 **Codot**；或者运行：
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\CodexUsage\uninstall.ps1"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\Codot\uninstall.ps1"
 ```
 
-默认保留 `%APPDATA%\CodexUsage\settings.json`；添加 `-RemoveSettings` 可一并删除设置。安装目录和设置目录沿用上游，安装本版会替换同位置的原版，而不会同时运行两个组件。
+默认保留 `%APPDATA%\Codot\settings-v2.json`。使用 `-RemoveSettings` 时仅移除结构匹配的设置和续期记录。旧目录保留。
 
 ## 来源与许可
 

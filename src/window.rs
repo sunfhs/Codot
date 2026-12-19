@@ -336,7 +336,7 @@ fn lock_state() -> MutexGuard<'static, Option<AppState>> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-const SETTINGS_DIR: &str = "CodexUsage";
+const SETTINGS_DIR: &str = "Codot";
 const LEGACY_SETTINGS_DIR: &str = "ClaudeCodeUsageMonitor";
 
 fn appdata_path(directory: &str) -> PathBuf {
@@ -349,7 +349,11 @@ fn settings_path() -> PathBuf {
 }
 
 fn legacy_settings_path() -> PathBuf {
-    let v1 = appdata_path(SETTINGS_DIR);
+    let v1 = appdata_path("CodexUsage");
+    let previous = v1.with_file_name("settings-v2.json");
+    if previous.exists() {
+        return previous;
+    }
     if v1.exists() {
         v1
     } else {
@@ -1523,8 +1527,8 @@ fn begin_winget_update(hwnd: HWND) {
 }
 
 const STARTUP_REGISTRY_PATH: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-const STARTUP_REGISTRY_KEY: &str = "CodexUsage";
-const LEGACY_STARTUP_REGISTRY_KEY: &str = "ClaudeCodeUsageMonitor";
+const STARTUP_REGISTRY_KEY: &str = "Codot";
+const LEGACY_STARTUP_REGISTRY_KEY: &str = "CodexUsage";
 
 /// Returns true only if the startup registry value points to this executable.
 fn is_startup_enabled() -> bool {
@@ -1628,7 +1632,9 @@ fn delete_startup_value(key: &str) {
 }
 
 fn migrate_legacy_startup_entry() {
-    let legacy_exists = read_startup_value(LEGACY_STARTUP_REGISTRY_KEY).is_some();
+    let Some(exe) = current_exe_path_string() else { return };
+    let legacy_exists = read_startup_value(LEGACY_STARTUP_REGISTRY_KEY)
+        .is_some_and(|value| startup_command_matches(&value, &exe));
     let current_exists = read_startup_value(STARTUP_REGISTRY_KEY).is_some();
     if !legacy_exists {
         return;
@@ -1638,9 +1644,9 @@ fn migrate_legacy_startup_entry() {
         set_startup_enabled(true);
     }
 
-    if read_startup_value(STARTUP_REGISTRY_KEY).is_some() {
+    if is_startup_enabled() {
         delete_startup_value(LEGACY_STARTUP_REGISTRY_KEY);
-        diagnose::log("migrated legacy startup registry entry to CodexUsage");
+        diagnose::log("migrated legacy startup registry entry to Codot");
     }
 }
 
@@ -1649,6 +1655,9 @@ fn should_write_migrated_startup(legacy_exists: bool, current_exists: bool) -> b
 }
 
 fn set_startup_enabled(enable: bool) {
+    if read_startup_value(STARTUP_REGISTRY_KEY).is_some() && !is_startup_enabled() {
+        return;
+    }
     unsafe {
         let path = native_interop::wide_str(STARTUP_REGISTRY_PATH);
 
@@ -1689,8 +1698,6 @@ fn set_startup_enabled(enable: bool) {
             }
         } else {
             let _ = RegDeleteValueW(hkey, PCWSTR::from_raw(key_name.as_ptr()));
-            let legacy_key_name = native_interop::wide_str(LEGACY_STARTUP_REGISTRY_KEY);
-            let _ = RegDeleteValueW(hkey, PCWSTR::from_raw(legacy_key_name.as_ptr()));
         }
 
         let _ = RegCloseKey(hkey);
@@ -1976,7 +1983,7 @@ pub fn run() {
     // Exception: when relaunched after an explorer restart (ENV_RELAUNCH set),
     // wait for the previous instance to release the mutex, then take over.
     let is_relaunch = std::env::var(ENV_RELAUNCH).is_ok();
-    let mutex_name = native_interop::wide_str("Global\\CodexUsage");
+    let mutex_name = native_interop::wide_str("Global\\sunfhs.Codot");
     let _mutex = unsafe {
         let handle = CreateMutexW(None, true, PCWSTR::from_raw(mutex_name.as_ptr()));
         match handle {
@@ -2010,7 +2017,7 @@ pub fn run() {
 
     migrate_legacy_startup_entry();
 
-    let class_name = native_interop::wide_str("CodexUsage");
+    let class_name = native_interop::wide_str("Codot");
 
     unsafe {
         let hinstance = GetModuleHandleW(PCWSTR::null()).unwrap();

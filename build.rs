@@ -14,6 +14,11 @@ fn main() {
         .set_version_info(VersionInfo::PRODUCTVERSION, numeric_version);
 
     res.compile().expect("Failed to compile Windows resources");
+    // LLVM's COFF linker skips resource-only archives with no referenced symbols.
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
+        let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+        println!("cargo:rustc-link-arg={}", out.join("resource.o").display());
+    }
 }
 
 fn pack_version(version: &str) -> u64 {
