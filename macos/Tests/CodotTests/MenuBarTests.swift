@@ -229,6 +229,13 @@ extension AppDelegate {
         for mode in [LanguageMode.chinese, .japanese, .english] {
             setLanguageMode(mode)
             precondition(overviewView.frame.height > 200)
+            precondition(uninstallItem.title == AppStrings.uninstall && quitItem.title == AppStrings.quit)
+            precondition(windowUninstallButton.title == AppStrings.uninstall)
+            precondition(statusItem.button?.toolTip?.hasPrefix("Codot · ") == true)
+            let titles = menu.items.map(\.title).joined(separator: " ")
+            for old in ["CodexVisual", "CodexQuotaBar", "额度可视化"] {
+                precondition(!titles.contains(old))
+            }
         }
         setLanguageMode(savedLanguage)
         for _ in 0..<10 {
