@@ -207,6 +207,15 @@ extension AppDelegate {
             RunLoop.current.run(until: Date().addingTimeInterval(0.02))
         }
         precondition(states[.gpt]?.snapshot != nil && states[.claude]?.failure != nil && states[.anti]?.snapshot != nil)
+        precondition(statusItem.isVisible && statusItem.menu === menu)
+        for _ in 0..<3 {
+            let cancel = Timer(timeInterval: 0.15, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.menu.cancelTracking() }
+            }
+            RunLoop.main.add(cancel, forMode: .eventTracking)
+            menu.popUp(positioning: nil, at: NSPoint(x: 200, y: 550), in: nil)
+            precondition(!cancel.isValid)
+        }
         let width = statusItem.length
         let buttons = overviewView.subviews.compactMap { $0 as? ActionButton }
         buttons[1].performClick(nil)
