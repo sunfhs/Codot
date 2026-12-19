@@ -1,6 +1,20 @@
-# Codex Usage Compact
+<p align="center">
+  <img src=".github/codex-usage-icon.png" width="112" height="112" alt="Codot app icon">
+</p>
+<h1 align="center">Codot</h1>
+<p align="center"><strong>Your Codex quota, always in sight.</strong><br>Windows taskbar · macOS menu bar</p>
+<p align="center">
+  <a href="https://github.com/sunfhs/codot/releases/latest"><img src="https://img.shields.io/github/v/release/sunfhs/codot?style=flat-square" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS-2878c8?style=flat-square" alt="Windows and macOS">
+</p>
+<p align="center">
+  <a href="https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-windows-x64.zip">Download for Windows</a> ·
+  <a href="https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-arm64.zip">Mac · Apple Silicon</a> ·
+  <a href="https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-x64.zip">Mac · Intel</a>
+</p>
+<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">中文</a> · <a href="README.ja.md">日本語</a></p>
 
-**[中文](README.md) · [日本語](README.ja.md) · [English](README.en.md)**
+An independent personal project maintained by [sunfhs](https://github.com/sunfhs). The Windows and macOS implementations adapt existing upstream projects; their credits and license scope are preserved in [NOTICE.md](NOTICE.md).
 
 Always-visible Codex quota in the **Windows taskbar** and **macOS menu bar**, maintained in one repository with one release page.
 
@@ -13,13 +27,13 @@ Both rows show **remaining** quota and its next reset in your computer's local t
 
 ## Download and install
 
-[Latest release — all platforms](https://github.com/sunfhs/codex-usage-compact/releases/latest)
+[Latest release — all platforms](https://github.com/sunfhs/codot/releases/latest)
 
 | Platform | Package | Installation |
 | --- | --- | --- |
-| Windows 10/11 x64 | `codex-usage-compact-v1.1.0-windows-x64.zip` | Extract and double-click `install.cmd` |
-| Apple Silicon Mac, macOS 13+ | `codex-usage-compact-v1.1.0-macos-arm64.zip` | Extract and double-click `Install.command` |
-| Intel Mac, macOS 13+ | `codex-usage-compact-v1.1.0-macos-x64.zip` | Extract and double-click `Install.command` |
+| Windows 10/11 x64 | [Download for Windows](https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-windows-x64.zip) | Extract and double-click `install.cmd` |
+| Apple Silicon Mac, macOS 13+ | [Download for Apple Silicon Mac](https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-arm64.zip) | Extract and double-click `Install.command` |
+| Intel Mac, macOS 13+ | [Download for Intel Mac](https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-x64.zip) | Extract and double-click `Install.command` |
 
 Sign in to Codex / ChatGPT on the same computer first. The installers enable startup at login. Windows installs into the current user's directory. Mac installs to `~/Applications/CodexVisual.app`, keeps existing preferences, and backs up existing apps to `~/Applications/CodexVisual-backups/`. If an old `/Applications` copy cannot be moved due to permissions, back it up and move it using Finder first.
 
@@ -34,7 +48,15 @@ SHA-256 checksum files accompany the downloads. Windows binaries are unsigned. M
 - Switching between these languages preserves remaining percentages and absolute local reset times.
 - Mac's **Check for Updates** opens this project's release page for manual installation, preserving this customization.
 
+### Windows
+
 ![Windows taskbar photo](docs/images/half-size-centered.png)
+
+### macOS
+
+![macOS menu bar with two always-visible quota rows](docs/images/macos-menu-bar.png)
+
+*Captured from the running macOS app. Quota values reflect the time of capture.*
 
 ## Build and verify
 

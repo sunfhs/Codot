@@ -97,13 +97,15 @@ pub fn interval_ms<'a>(
         && providers.into_iter().any(|usage| {
             let sections = [&usage.session, &usage.weekly];
             // A provider blocked by an exhausted window cannot consume more quota.
-            if sections.iter().any(|s| s.percentage >= 100.0) {
+            if sections
+                .iter()
+                .any(|s| s.percentage.is_some_and(|v| v >= 100.0))
+            {
                 return false;
             }
             sections.iter().any(|s| {
-                s.percentage.is_finite()
-                    && s.percentage >= 100.0 - LOW_REMAINING_PERCENT
-                    && s.percentage < 100.0
+                s.percentage
+                    .is_some_and(|v| (100.0 - LOW_REMAINING_PERCENT..100.0).contains(&v))
             })
         });
     if low {
@@ -216,12 +218,13 @@ mod tests {
 
     fn usage(session: f64, weekly: f64) -> UsageData {
         UsageData {
+            additional: Vec::new(),
             session: UsageSection {
-                percentage: session,
+                percentage: Some(session),
                 resets_at: None,
             },
             weekly: UsageSection {
-                percentage: weekly,
+                percentage: Some(weekly),
                 resets_at: None,
             },
         }

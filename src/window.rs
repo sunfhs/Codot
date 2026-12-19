@@ -24,8 +24,10 @@ use crate::native_interop::{
     self, Color, TIMER_COUNTDOWN, TIMER_FRESHNESS, TIMER_POLL, TIMER_TASKBAR_RETRY,
     TIMER_UPDATE_CHECK, WM_APP_TRAY, WM_APP_USAGE_UPDATED,
 };
+use crate::panel_state::{Preferences, Service};
 use crate::poller;
-use crate::provider_icons::{self, Provider};
+mod flyout;
+use crate::provider_icons;
 use crate::provider_poll;
 use crate::quota_refresh;
 use crate::quota_text;
@@ -76,7 +78,8 @@ struct AppState {
     antigravity_session_text: String,
     antigravity_weekly_percent: f64,
     antigravity_weekly_text: String,
-    claude_code_available: bool,
+    prefs: Preferences,
+    fingerprints: [poller::CredentialWatchSnapshot; 2],
     show_claude_code: bool,
     show_codex: bool,
     show_antigravity: bool,
@@ -333,11 +336,16 @@ fn appdata_path(directory: &str) -> PathBuf {
 }
 
 fn settings_path() -> PathBuf {
-    appdata_path(SETTINGS_DIR)
+    appdata_path(SETTINGS_DIR).with_file_name("settings-v2.json")
 }
 
 fn legacy_settings_path() -> PathBuf {
-    appdata_path(LEGACY_SETTINGS_DIR)
+    let v1 = appdata_path(SETTINGS_DIR);
+    if v1.exists() {
+        v1
+    } else {
+        appdata_path(LEGACY_SETTINGS_DIR)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -431,6 +439,8 @@ impl Appearance {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct SettingsFile {
     #[serde(default)]
+    providers: Option<Preferences>,
+    #[serde(default)]
     tray_offset: i32,
     #[serde(default)]
     anchor_left: bool,
@@ -469,6 +479,7 @@ struct SettingsFile {
 impl Default for SettingsFile {
     fn default() -> Self {
         Self {
+            providers: None,
             tray_offset: 0,
             anchor_left: false,
             taskbar_index: 0,
@@ -518,42 +529,33 @@ fn default_show_usage_window() -> bool {
     true
 }
 
-fn load_settings(claude_code_available: bool) -> SettingsFile {
+fn load_settings() -> SettingsFile {
     let current_path = settings_path();
     let legacy_path = legacy_settings_path();
-    let (settings, migrated) = load_settings_from_paths(&current_path, &legacy_path)
-        .unwrap_or_else(|| (SettingsFile::default(), false));
-    let settings = normalize_settings(settings);
-    let (settings, claude_auto_disabled) =
-        apply_claude_code_availability(settings, claude_code_available);
-    if migrated || claude_auto_disabled {
-        save_settings(&settings);
-        if migrated {
-            diagnose::log(format!(
-                "migrated settings from {} to {}",
-                legacy_path.display(),
-                current_path.display()
-            ));
-        }
-        if claude_auto_disabled {
-            diagnose::log(
-                "disabled Claude Code monitoring because no CLI credentials are available",
+    if let Ok(bytes) = std::fs::read(&current_path) {
+        if serde_json::from_slice::<SettingsFile>(&bytes).is_err() {
+            let stamp = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
+            let _ = std::fs::rename(
+                &current_path,
+                current_path.with_extension(format!("bad-{stamp}")),
             );
         }
     }
-    settings
-}
-
-fn apply_claude_code_availability(
-    mut settings: SettingsFile,
-    claude_code_available: bool,
-) -> (SettingsFile, bool) {
-    let disabled = settings.show_claude_code && !claude_code_available;
-    if disabled {
-        settings.show_claude_code = false;
-        settings = normalize_settings(settings);
+    let (settings, migrated) = load_settings_from_paths(&current_path, &legacy_path)
+        .unwrap_or_else(|| (SettingsFile::default(), false));
+    let settings = normalize_settings(settings);
+    if migrated {
+        save_settings(&settings);
+        diagnose::log(format!(
+            "migrated settings from {} to {}",
+            legacy_path.display(),
+            current_path.display()
+        ));
     }
-    (settings, disabled)
+    settings
 }
 
 fn load_settings_from_paths(
@@ -600,6 +602,7 @@ fn save_state_settings() {
     let result = settings_store::save(&settings_path(), || {
         let state = lock_state();
         state.as_ref().map(|s| SettingsFile {
+            providers: Some(s.prefs.clone()),
             tray_offset: s.tray_offset,
             anchor_left: s.anchor_left,
             taskbar_index: s.taskbar_index,
@@ -685,7 +688,7 @@ fn collect_low_quota_alerts(state: &mut AppState, data: &AppUsageData) -> Vec<Qu
 
     let strings = state.language.strings();
     let mut alerts = Vec::new();
-    if state.show_claude_code {
+    if state.prefs.claude {
         if let Some(usage) = data.claude_code.as_ref() {
             append_provider_alerts(
                 &mut alerts,
@@ -700,7 +703,7 @@ fn collect_low_quota_alerts(state: &mut AppState, data: &AppUsageData) -> Vec<Qu
             );
         }
     }
-    if state.show_codex {
+    if state.prefs.codex {
         if let Some(usage) = data.codex.as_ref() {
             append_provider_alerts(
                 &mut alerts,
@@ -793,7 +796,10 @@ fn append_quota_alert(
     let key = format!("{prefix}{reset_key}");
     notified.retain(|existing| !existing.starts_with(&prefix) || existing == &key);
 
-    let remaining = poller::remaining_percentage(section.percentage).round() as u8;
+    let Some(used) = section.percentage else {
+        return;
+    };
+    let remaining = poller::remaining_percentage(used).round() as u8;
     if remaining > threshold || !notified.insert(key) {
         return;
     }
@@ -1156,7 +1162,7 @@ fn refresh_usage_texts(state: &mut AppState) {
             poller::UsageWindowKind::Session,
         );
         state.antigravity_weekly_text =
-            if antigravity.weekly.resets_at.is_none() && antigravity.weekly.percentage == 0.0 {
+            if antigravity.weekly.resets_at.is_none() && antigravity.weekly.percentage.is_none() {
                 "--".to_string()
             } else {
                 poller::format_line(
@@ -1187,7 +1193,17 @@ fn refresh_usage_texts(state: &mut AppState) {
             &mut state.antigravity_weekly_text,
         ),
     ] {
-        let stale = state.monitor.services[id].stale(SystemTime::now());
+        let now = SystemTime::now();
+        let service = &state.monitor.services[id];
+        if let Some(snapshot) = &service.data {
+            if snapshot.session.resets_at.is_some_and(|reset| reset <= now) {
+                *session = "--".into();
+            }
+            if snapshot.weekly.resets_at.is_some_and(|reset| reset <= now) {
+                *weekly = "--".into();
+            }
+        }
+        let stale = service.stale(now);
         quota_refresh::mark_stale(session, stale);
         quota_refresh::mark_stale(weekly, stale);
     }
@@ -1952,8 +1968,16 @@ pub fn run() {
             diagnose::log("RegisterClassExW returned 0");
         }
 
-        let claude_code_available = poller::claude_code_credentials_available();
-        let settings = load_settings(claude_code_available);
+        let fresh = !settings_path().exists() && !legacy_settings_path().exists();
+        let fingerprints = credential_versions();
+        let mut settings = load_settings();
+        let mut prefs = settings.providers.take().unwrap_or_else(|| {
+            Preferences::new(settings.show_claude_code || fresh, settings.show_codex)
+        });
+        prefs.normalize();
+        settings.show_claude_code = prefs.panel.pinned == Service::Claude;
+        settings.show_codex = prefs.panel.pinned == Service::Codex;
+        settings.show_antigravity = false;
         let language_override = settings.language.as_deref().and_then(LanguageId::from_code);
         let language = localization::resolve_language(language_override);
         let install_channel = updater::current_install_channel();
@@ -2028,7 +2052,8 @@ pub fn run() {
                 antigravity_session_text: "--".to_string(),
                 antigravity_weekly_percent: 0.0,
                 antigravity_weekly_text: "--".to_string(),
-                claude_code_available,
+                prefs: prefs.clone(),
+                fingerprints,
                 show_claude_code: settings.show_claude_code,
                 show_codex: settings.show_codex,
                 show_antigravity: settings.show_antigravity,
@@ -2039,14 +2064,7 @@ pub fn run() {
                 data: None,
                 poll_interval_ms: settings.poll_interval_ms,
                 adaptive_refresh: settings.adaptive_refresh,
-                monitor: provider_poll::Monitor::new(
-                    [
-                        settings.show_claude_code,
-                        settings.show_codex,
-                        settings.show_antigravity,
-                    ],
-                    Instant::now(),
-                ),
+                monitor: provider_poll::Monitor::new(prefs.polling(), Instant::now()),
                 recovery_watch: Some(recovery_events::Watch::register(hwnd)),
                 recovery_debounce: recovery_events::Debounce::default(),
                 has_poll_result: false,
@@ -2114,7 +2132,7 @@ pub fn run() {
                 .unwrap_or(POLL_15_MIN)
         };
         SetTimer(hwnd, TIMER_POLL, initial_poll_ms, None);
-        SetTimer(hwnd, TIMER_FRESHNESS, 30_000, None);
+        SetTimer(hwnd, TIMER_FRESHNESS, 5_000, None);
 
         // Watch for explorer.exe restarts so we can re-embed and re-add the tray
         // icon (the shell discards tray registrations when it restarts). This
@@ -2197,7 +2215,7 @@ fn update_quota_tooltips() {
                     s.language,
                 );
                 let mut text = format!("{name}\n{description}");
-                if s.monitor.services[id].error.is_some() && session == "!" {
+                if s.monitor.services[id].error.is_some() && session == "--" {
                     text.push_str(s.language.text(
                         "\n本服务本次未返回额度。",
                         "\nThis provider did not return quota in the latest update.",
@@ -2386,7 +2404,7 @@ fn render_layered() {
         for px in pixel_data.iter_mut() {
             let rgb = *px & 0x00FFFFFF;
             if rgb == bg_bgr {
-                *px = 0;
+                *px = 0x01000000; // Keep the entire transparent taskbar surface clickable.
             } else {
                 *px = rgb | 0xFF000000;
             }
@@ -2532,21 +2550,7 @@ fn paint_content(
         let font = create_widget_font(appearance);
         let old_font = SelectObject(hdc, font);
 
-        // One provider mark per column, centered across the visible quota rows.
-        let icon_size = sc(provider_icons::SIZE);
-        let icon_y = (height - icon_size) / 2;
-        let active_models = active_model_count(show_claude_code, show_codex, show_antigravity);
-        let model_width = model_usage_width(row_bar_segment_count(active_models), text_width)
-            + sc(MODEL_RIGHT_MARGIN);
-        let mut icon_x = content_x + label_width + sc(LABEL_RIGHT_MARGIN);
-        if show_claude_code {
-            provider_icons::draw(hdc, icon_x, icon_y, icon_size, Provider::Claude);
-            icon_x += model_width;
-        }
-        if show_codex {
-            provider_icons::draw(hdc, icon_x, icon_y, icon_size, Provider::Codex);
-        }
-
+        // Preserve the compact layout's existing offsets without drawing a logo.
         if show_session_window {
             draw_row(
                 hdc,
@@ -2617,7 +2621,7 @@ fn poll_error_display_label(error: poller::PollError, language: LanguageId) -> &
     match error {
         poller::PollError::AuthRequired
         | poller::PollError::NoCredentials
-        | poller::PollError::TokenExpired => "!",
+        | poller::PollError::TokenExpired => "--",
         poller::PollError::NetworkUnavailable => language.text("网络", "NET", "通信"),
         poller::PollError::RateLimited(_) => language.text("限流", "429", "429"),
         poller::PollError::ServerError => language.text("服务", "5XX", "5XX"),
@@ -2625,11 +2629,42 @@ fn poll_error_display_label(error: poller::PollError, language: LanguageId) -> &
     }
 }
 
+fn credential_versions() -> [poller::CredentialWatchSnapshot; 2] {
+    [
+        poller::CredentialWatchMode::AllSources,
+        poller::CredentialWatchMode::Codex,
+    ]
+    .map(poller::credential_watch_snapshot)
+}
+// File metadata only. Do not perform disk I/O while holding the window state lock.
+fn check_account_changes() -> bool {
+    let snapshots = credential_versions();
+    let mut state = lock_state();
+    let Some(s) = state.as_mut() else {
+        return false;
+    };
+    let mut changed = false;
+    for (i, new) in snapshots.into_iter().enumerate() {
+        if s.fingerprints[i] != new {
+            s.fingerprints[i] = new;
+            if s.prefs.polling()[i] {
+                s.monitor.invalidate(i, Instant::now());
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        s.data = Some(s.monitor.cached());
+        s.notified_quota_windows.clear();
+        refresh_usage_texts(s);
+    }
+    changed
+}
 fn request_poll(hwnd: SendHwnd, force: bool) {
     {
         let mut state = lock_state();
         if let Some(s) = state.as_mut() {
-            let enabled = [s.show_claude_code, s.show_codex, s.show_antigravity];
+            let enabled = s.prefs.polling();
             s.monitor.configure(enabled, Instant::now());
             if force {
                 s.monitor.force(Instant::now(), true);
@@ -2693,6 +2728,7 @@ fn complete_provider_poll(
     attempt: provider_poll::Attempt,
 ) {
     let hwnd = send_hwnd.to_hwnd();
+    check_account_changes();
     let (alerts, auth_notice) = {
         let mut state = lock_state();
         let Some(s) = state.as_mut() else {
@@ -2720,7 +2756,8 @@ fn complete_provider_poll(
             match job.id {
                 0 => fresh.claude_code = data,
                 1 => fresh.codex = data,
-                _ => fresh.antigravity = data,
+                2 => fresh.antigravity = data,
+                _ => return,
             }
         }
         let alerts = collect_low_quota_alerts(s, &fresh);
@@ -2742,8 +2779,8 @@ fn complete_provider_poll(
                 &mut s.antigravity_weekly_percent,
             ),
         ] {
-            *session = usage.map_or(0.0, |u| u.session.percentage);
-            *weekly = usage.map_or(0.0, |u| u.weekly.percentage);
+            *session = usage.and_then(|u| u.session.percentage).unwrap_or(0.0);
+            *weekly = usage.and_then(|u| u.weekly.percentage).unwrap_or(0.0);
         }
         s.data = Some(cached);
         s.has_poll_result = true;
@@ -2756,7 +2793,9 @@ fn complete_provider_poll(
             "provider poll completed id={} error={:?} interval_ms={}",
             job.id, service.error, service.interval_ms
         ));
-        let notice = completion.notify_auth.then(|| {
+        let notice = (completion.notify_auth
+            && service.error != Some(poller::PollError::NoCredentials))
+        .then(|| {
             let strings = s.language.strings();
             match job.id {
                 0 => (
@@ -3124,6 +3163,7 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_DISPLAYCHANGE | WM_DPICHANGED_MSG | WM_SETTINGCHANGE => {
+            flyout::close();
             if msg == WM_DPICHANGED_MSG {
                 let new_dpi = (wparam.0 & 0xFFFF) as u32;
                 CURRENT_DPI.store(new_dpi, Ordering::Relaxed);
@@ -3171,7 +3211,11 @@ unsafe extern "system" fn wnd_proc(
                     }
                 }
                 TIMER_FRESHNESS => {
+                    if check_account_changes() {
+                        request_poll(SendHwnd::from_hwnd(hwnd), false);
+                    }
                     update_display();
+                    flyout::refresh();
                     render_layered();
                 }
                 TIMER_UPDATE_CHECK => {
@@ -3182,6 +3226,7 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_APP_USAGE_UPDATED => {
+            flyout::refresh();
             check_theme_change();
             check_language_change();
             render_layered();
@@ -3217,6 +3262,7 @@ unsafe extern "system" fn wnd_proc(
             let client_x = (lparam.0 & 0xFFFF) as i16 as i32;
             let client_y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
             if !is_drag_handle_point(client_x, client_y) {
+                flyout::toggle(hwnd);
                 return LRESULT(0);
             }
 
@@ -3380,26 +3426,14 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_RBUTTONUP => {
+            flyout::close();
             show_context_menu(hwnd);
             LRESULT(0)
         }
         WM_COMMAND => {
             let id = wparam.0 as u16;
             match id {
-                1 => {
-                    {
-                        let mut state = lock_state();
-                        if let Some(s) = state.as_mut() {
-                            s.session_text = "...".to_string();
-                            s.weekly_text = "...".to_string();
-                            s.codex_session_text = "...".to_string();
-                            s.codex_weekly_text = "...".to_string();
-                        }
-                    }
-                    render_layered();
-                    let sh = SendHwnd::from_hwnd(hwnd);
-                    request_poll(sh, true);
-                }
+                1 => request_poll(SendHwnd::from_hwnd(hwnd), true),
                 IDM_VERSION_ACTION => {
                     let (install_channel, release) = {
                         let state = lock_state();
@@ -3624,47 +3658,15 @@ unsafe extern "system" fn wnd_proc(
                     }
                     save_state_settings();
                 }
-                IDM_MODEL_CLAUDE_CODE | IDM_MODEL_CODEX | IDM_MODEL_ANTIGRAVITY => {
-                    {
-                        let mut state = lock_state();
-                        if let Some(s) = state.as_mut() {
-                            match id {
-                                IDM_MODEL_CLAUDE_CODE => {
-                                    if s.claude_code_available
-                                        && (s.show_codex
-                                            || s.show_antigravity
-                                            || !s.show_claude_code)
-                                    {
-                                        s.show_claude_code = !s.show_claude_code;
-                                    }
-                                }
-                                IDM_MODEL_CODEX => {
-                                    if s.show_claude_code || s.show_antigravity || !s.show_codex {
-                                        s.show_codex = !s.show_codex;
-                                    }
-                                }
-                                IDM_MODEL_ANTIGRAVITY => {
-                                    if s.show_claude_code || s.show_codex || !s.show_antigravity {
-                                        s.show_antigravity = !s.show_antigravity;
-                                    }
-                                }
-                                _ => {}
-                            }
-                            s.session_text = "...".to_string();
-                            s.weekly_text = "...".to_string();
-                            s.codex_session_text = "...".to_string();
-                            s.codex_weekly_text = "...".to_string();
-                            s.antigravity_session_text = "...".to_string();
-                            s.antigravity_weekly_text = "...".to_string();
-                        }
-                    }
-                    save_state_settings();
-                    position_at_taskbar();
-                    render_layered();
-                    sync_tray_icons(hwnd);
-                    let sh = SendHwnd::from_hwnd(hwnd);
-                    request_poll(sh, true);
+                IDM_MODEL_CLAUDE_CODE | IDM_MODEL_CODEX => {
+                    let key = if id == IDM_MODEL_CODEX {
+                        Service::Codex
+                    } else {
+                        Service::Claude
+                    };
+                    flyout::select_from_menu(hwnd, key);
                 }
+                IDM_MODEL_ANTIGRAVITY => {}
                 IDM_LANG_SYSTEM
                 | IDM_LANG_ENGLISH
                 | IDM_LANG_DUTCH
@@ -3721,6 +3723,7 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_DESTROY => {
+            flyout::close();
             let watch = {
                 let mut state = lock_state();
                 state.as_mut().and_then(|s| s.recovery_watch.take())
@@ -3773,7 +3776,6 @@ fn show_context_menu(hwnd: HWND) {
             update_status,
             widget_visible,
             show_claude_code,
-            claude_code_available,
             show_codex,
             show_antigravity,
             show_session_window,
@@ -3792,7 +3794,6 @@ fn show_context_menu(hwnd: HWND) {
                     s.update_status.clone(),
                     s.widget_visible,
                     s.show_claude_code,
-                    s.claude_code_available,
                     s.show_codex,
                     s.show_antigravity,
                     s.show_session_window,
@@ -3809,7 +3810,6 @@ fn show_context_menu(hwnd: HWND) {
                     UpdateStatus::Idle,
                     true,
                     true,
-                    false,
                     false,
                     false,
                     true,
@@ -3880,11 +3880,13 @@ fn show_context_menu(hwnd: HWND) {
 
         // Models submenu
         let models_menu = CreatePopupMenu().unwrap();
-        let claude_label = claude_code_menu_label(strings, language, claude_code_available);
+        let claude_label = claude_code_menu_label(
+            strings,
+            language,
+            poller::claude_code_credentials_available(),
+        );
         let claude_model = native_interop::wide_str(&claude_label);
-        let claude_flags = if !claude_code_available {
-            MF_GRAYED
-        } else if show_claude_code {
+        let claude_flags = if show_claude_code {
             MF_CHECKED
         } else {
             MENU_ITEM_FLAGS(0)
@@ -3917,7 +3919,7 @@ fn show_context_menu(hwnd: HWND) {
         };
         let _ = AppendMenuW(
             models_menu,
-            antigravity_flags,
+            antigravity_flags | MF_GRAYED,
             IDM_MODEL_ANTIGRAVITY as usize,
             PCWSTR::from_raw(antigravity_model.as_ptr()),
         );
@@ -4452,7 +4454,7 @@ fn draw_row(
 ) {
     let active_models = active_model_count(show_claude_code, show_codex, show_antigravity);
     let segment_count = row_bar_segment_count(active_models);
-    let use_model_text_colors = active_models > 1 && appearance.palette == Palette::System;
+    let use_model_text_colors = appearance.palette == Palette::System || active_models == 1;
     let is_dark = appearance.is_dark(is_dark);
     let claude_value_color = if use_model_text_colors {
         claude_usage_text_color(is_dark)
@@ -4545,7 +4547,7 @@ fn model_usage_width(segment_count: i32, text_width: i32) -> i32 {
 }
 
 fn usage_bar_fill_percentage(percent: f64, text: &str) -> f64 {
-    if text == "--" {
+    if !text.contains('%') {
         0.0
     } else {
         percent.clamp(0.0, 100.0)
@@ -4942,19 +4944,14 @@ mod tests {
     }
 
     #[test]
-    fn unavailable_claude_cli_is_disabled_without_disabling_codex() {
-        let settings = SettingsFile {
+    fn missing_login_does_not_change_preferences() {
+        let settings = normalize_settings(SettingsFile {
             show_claude_code: true,
             show_codex: false,
-            show_antigravity: false,
             ..SettingsFile::default()
-        };
-
-        let (settings, changed) = apply_claude_code_availability(settings, false);
-
-        assert!(changed);
-        assert!(!settings.show_claude_code);
-        assert!(settings.show_codex);
+        });
+        assert!(settings.show_claude_code);
+        assert!(!settings.show_codex);
     }
 
     #[test]
@@ -4977,7 +4974,7 @@ mod tests {
         let mut notified = BTreeSet::new();
         let first_reset = UNIX_EPOCH + Duration::from_secs(2_000_000_000);
         let first = crate::models::UsageSection {
-            percentage: 85.0,
+            percentage: Some(85.0),
             resets_at: Some(first_reset),
         };
 
@@ -5009,7 +5006,7 @@ mod tests {
         assert!(alerts[0].message.contains("仅剩 15%"));
 
         let next = crate::models::UsageSection {
-            percentage: 90.0,
+            percentage: Some(90.0),
             resets_at: Some(first_reset + Duration::from_secs(18_000)),
         };
         append_quota_alert(

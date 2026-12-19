@@ -160,6 +160,12 @@ impl Monitor {
     pub fn configure(&mut self, enabled: [bool; 3], now: Instant) {
         for (service, enabled) in self.services.iter_mut().zip(enabled) {
             if service.enabled != enabled {
+                if !enabled {
+                    service.data = None;
+                    service.error = None;
+                    service.history = History::default();
+                    service.auth = None;
+                }
                 service.enabled = enabled;
                 service.generation = service.generation.wrapping_add(1);
                 service.due = service
@@ -168,6 +174,18 @@ impl Monitor {
                 service.forced = enabled;
             }
         }
+    }
+    pub fn invalidate(&mut self, id: usize, now: Instant) {
+        let Some(service) = self.services.get_mut(id) else {
+            return;
+        };
+        service.generation = service.generation.wrapping_add(1);
+        service.data = None;
+        service.history = History::default();
+        service.auth = None;
+        service.error = None;
+        service.reset = ResetRefresh::default();
+        service.due = service.retry_not_before.map_or(now, |t| t.max(now));
     }
     pub fn force(&mut self, now: Instant, include_auth: bool) {
         for service in self.services.iter_mut().filter(|s| s.enabled) {
@@ -246,14 +264,28 @@ impl Monitor {
                 if let Some(reset_ms) = next_reset_ms(&data, wall) {
                     s.interval_ms = s.interval_ms.min(reset_ms);
                 }
+                if job.id == 0 {
+                    s.interval_ms = s.interval_ms.max(300_000);
+                }
                 s.history.record_success(wall, s.interval_ms);
                 s.data = Some(data);
             }
             Some(Err(error)) => {
                 notify_auth = is_auth(error) && (s.error != Some(error) || job.forced);
+                if is_auth(error) {
+                    s.data = None;
+                    s.history = History::default();
+                }
                 s.error = Some(error);
                 s.retries = s.retries.saturating_add(1);
                 s.auth = attempt.auth;
+                let error = match error {
+                    PollError::RateLimited(None | Some(0)) => {
+                        let initial = if job.id == 0 { 600_000 } else { 60_000 };
+                        PollError::RateLimited(Some(initial << s.retries.saturating_sub(1).min(2)))
+                    }
+                    _ => error,
+                };
                 s.retry_not_before = match error {
                     PollError::RateLimited(Some(ms)) => {
                         Some(now + Duration::from_millis(ms as u64))
@@ -284,14 +316,16 @@ impl Monitor {
         }
     }
     pub fn reconfigure(&mut self, base: u32, adaptive: bool, now: Instant, wall: SystemTime) {
-        for s in self
-            .services
-            .iter_mut()
-            .filter(|s| s.enabled && s.error.is_none())
-        {
+        for (id, s) in self.services.iter_mut().enumerate() {
+            if !s.enabled || s.error.is_some() {
+                continue;
+            }
             s.interval_ms = quota_refresh::interval_ms(base, adaptive, s.data.iter());
             if let Some(reset_ms) = s.data.as_ref().and_then(|data| next_reset_ms(data, wall)) {
                 s.interval_ms = s.interval_ms.min(reset_ms);
+            }
+            if id == 0 {
+                s.interval_ms = s.interval_ms.max(300_000);
             }
             s.history.expected_interval_ms = s.interval_ms;
             if !s.forced {
@@ -327,6 +361,9 @@ impl Monitor {
     }
 }
 impl Service {
+    pub fn busy(&self) -> bool {
+        self.in_flight.is_some()
+    }
     pub fn stale(&self, now: SystemTime) -> bool {
         self.error.is_some() || self.history.is_stale(now)
     }
@@ -505,6 +542,8 @@ mod tests {
             )
             .contains("下次重试："));
         monitor.force(now, true);
+        assert!(monitor.plan(now).is_empty());
+        let now = now + Duration::from_secs(600);
         let job = monitor.plan(now).remove(0);
         complete(&mut monitor, &job, Err(PollError::NoCredentials), now, wall);
         assert!(monitor.services[0]
@@ -637,7 +676,7 @@ mod tests {
     }
     fn usage(used: f64) -> UsageData {
         let mut data = UsageData::default();
-        data.session.percentage = used;
+        data.session.percentage = Some(used);
         data
     }
     fn complete(
@@ -689,6 +728,31 @@ mod tests {
         assert!(!m.services[1].stale(wall + Duration::from_secs(90)));
     }
     #[test]
+    fn account_change_drops_in_flight_result() {
+        let now = Instant::now();
+        let wall = SystemTime::now();
+        let mut m = Monitor::new([false, true, false], now);
+        let j = m.plan(now).remove(0);
+        m.invalidate(1, now);
+        assert!(!complete(&mut m, &j, Ok(usage(75.0)), now, wall).accepted);
+        assert!(m.cached().codex.is_none());
+        assert_eq!(m.plan(now).len(), 1);
+    }
+    #[test]
+    fn auth_failure_forgets_previous_data() {
+        let now = Instant::now();
+        let wall = SystemTime::now();
+        let mut m = Monitor::new([false, true, false], now);
+        let j = m.plan(now).remove(0);
+        complete(&mut m, &j, Ok(usage(70.0)), now, wall);
+        assert!(m.cached().codex.is_some());
+        let later = now + Duration::from_secs(3601);
+        let j = m.plan(later).remove(0);
+        complete(&mut m, &j, Err(PollError::AuthRequired), later, wall);
+        assert!(m.cached().codex.is_none());
+        assert!(m.services[1].history.last_success.is_none());
+    }
+    #[test]
     fn switching_services_during_a_request_discards_old_completion_and_fetches_new_selection() {
         let now = Instant::now();
         let wall = SystemTime::now();
@@ -700,7 +764,10 @@ mod tests {
         assert_eq!(new.id, 0);
         assert!(complete(&mut m, &new, Ok(usage(20.0)), now, wall).accepted);
         assert!(m.cached().codex.is_none());
-        assert_eq!(m.cached().claude_code.unwrap().session.percentage, 20.0);
+        assert_eq!(
+            m.cached().claude_code.unwrap().session.percentage,
+            Some(20.0)
+        );
         m.configure([true, true, false], now);
         let new = m.plan(now).remove(0);
         assert_eq!(new.id, 1);
@@ -758,9 +825,11 @@ mod tests {
         let job = m.plan(now).remove(0);
         m.force(now, true);
         complete(&mut m, &job, Err(PollError::RateLimited(None)), now, wall);
-        assert_eq!(m.cached().codex.unwrap().session.percentage, 55.0);
+        assert_eq!(m.cached().codex.unwrap().session.percentage, Some(55.0));
         assert_eq!(m.services[1].history.last_success, Some(wall));
         assert!(m.services[1].stale(wall));
+        assert!(m.plan(now).is_empty());
+        let now = now + Duration::from_secs(60);
         let pending = m.plan(now).remove(0);
         complete(&mut m, &pending, Ok(usage(65.0)), now, wall);
         assert_eq!(m.services[1].error, None);
