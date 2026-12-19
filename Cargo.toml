@@ -1,6 +1,6 @@
 [package]
 name = "codex-usage"
-version = "2.0.0-beta.9"
+version = "2.0.0-beta.10"
 edition = "2021"
 license = "MIT"
 description = "Compact transparent Windows taskbar monitor for Codex quota"

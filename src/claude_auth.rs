@@ -68,14 +68,30 @@ pub fn renew_if_needed() -> bool {
     let Ok(wall) = SystemTime::now().duration_since(UNIX_EPOCH) else {
         return false;
     };
-    retry.check(
+    let attempt = retry.failures;
+    let mut outcome = None;
+    let renewed = retry.check(
         Instant::now(),
         wall.as_millis() as i64,
         crate::poller::claude_expiry,
         || {
-            let _ = status();
+            let cli = bundled_cli(attempt);
+            let result = cli.as_ref().and_then(|(_, path)| status(path));
+            outcome = Some((cli.map(|(version, _)| version), result));
         },
-    )
+    );
+    // Keep only the last attempt. No paths, command output or account data.
+    if let (Some((version, result)), Some(dir)) = (outcome, dirs::config_dir()) {
+        let report = serde_json::json!({
+            "attempt_unix": wall.as_secs(), "cli_version": version,
+            "command_ok": result, "expiry_advanced": renewed
+        });
+        let _ = fs::write(
+            dir.join("CodexUsage/claude-renewal.json"),
+            report.to_string(),
+        );
+    }
+    renewed
 }
 
 fn dirs_in(path: &Path) -> impl Iterator<Item = PathBuf> {
@@ -87,7 +103,22 @@ fn dirs_in(path: &Path) -> impl Iterator<Item = PathBuf> {
         .map(|e| e.path())
 }
 
-fn bundled_cli() -> Option<PathBuf> {
+fn choose_cli(
+    mut candidates: Vec<(Vec<u32>, PathBuf)>,
+    attempt: usize,
+) -> Option<(Vec<u32>, PathBuf)> {
+    candidates.sort();
+    candidates.dedup_by(|a, b| a.0 == b.0);
+    // Prefer the verified working build over 2.1.353. For newer releases
+    // try the current build first. Alternate only after the normal backoff.
+    let last = candidates.len().checked_sub(1)?;
+    if candidates[last].0 == [2, 1, 353] && last > 0 && candidates[last - 1].0 == [2, 1, 352] {
+        candidates.swap(last, last - 1);
+    }
+    Some(candidates.swap_remove(last - (attempt % 2).min(last)))
+}
+
+fn bundled_cli(attempt: usize) -> Option<(Vec<u32>, PathBuf)> {
     let root = dirs::data_local_dir()?.join("Claude-Data");
     let mut candidates = Vec::new();
     for profile in dirs_in(&root) {
@@ -111,11 +142,10 @@ fn bundled_cli() -> Option<PathBuf> {
             }
         }
     }
-    candidates.into_iter().max().map(|(_, path)| path)
+    choose_cli(candidates, attempt)
 }
 
-fn status() -> Option<bool> {
-    let exe = bundled_cli()?;
+fn status(exe: &Path) -> Option<bool> {
     let _guard = OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ.0)
@@ -125,7 +155,7 @@ fn status() -> Option<bool> {
         return None;
     }
     let mut child = Command::new(&exe)
-        .args(["auth", "status", "--json"])
+        .args(["auth", "status", "--text"])
         .current_dir(dirs::home_dir()?)
         .env("DISABLE_AUTOUPDATER", "1")
         .env("DISABLE_TELEMETRY", "1")
@@ -217,6 +247,24 @@ fn verified(path: &Path) -> bool {
 mod tests {
     use super::*;
     #[test]
+    fn prefer_working_version_then_rotate_after_backoff() {
+        let pick = |versions: &[u32], attempt| {
+            choose_cli(
+                versions
+                    .iter()
+                    .map(|v| (vec![2, 1, *v], PathBuf::new()))
+                    .collect(),
+                attempt,
+            )
+            .map(|pair| pair.0[2])
+        };
+        assert_eq!(pick(&[], 0), None);
+        assert_eq!(pick(&[353, 352], 0), Some(352));
+        assert_eq!(pick(&[353, 352], 1), Some(353));
+        assert_eq!(pick(&[354, 354, 353], 0), Some(354));
+        assert_eq!(pick(&[354], 1), Some(354));
+    }
+    #[test]
     fn only_expired_sessions_run_and_success_requires_new_expiry() {
         let mut r = Retry::default();
         let now = Instant::now();
@@ -248,6 +296,6 @@ mod tests {
     #[ignore]
     fn local_status_only() {
         assert!(!verified(&std::env::current_exe().unwrap()));
-        assert_eq!(status(), Some(true));
+        assert_eq!(status(&bundled_cli(0).unwrap().1), Some(true));
     }
 }
