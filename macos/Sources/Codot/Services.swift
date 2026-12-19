@@ -4,7 +4,6 @@ import LocalAuthentication
 
 enum Service: String, Codable, CaseIterable, Sendable {
     case gpt = "GPT", claude = "Claude", anti = "Antigravity"
-    var supported: Bool { self != .anti }
 }
 
 struct PanelSettings: Codable, Equatable {
@@ -21,7 +20,7 @@ struct PanelSettings: Codable, Equatable {
         guard let data = defaults.data(forKey: key),
               let state = try? JSONDecoder().decode(Self.self, from: data),
               state.order.count == Service.allCases.count, Set(state.order) == Set(Service.allCases),
-              state.enabled.contains(state.pinned), state.enabled.allSatisfy(\.supported),
+              state.enabled.contains(state.pinned),
               (50...100).contains(state.scale), state.scale % 5 == 0 else { return Self() }
         return state
     }
@@ -44,6 +43,7 @@ struct PanelSettings: Codable, Equatable {
 }
 
 enum ServiceError: Error, Sendable {
+    case antiOffline, antiUnavailable
     case noDesktop, login, unavailable, denied, expired, missingCLI, limited(TimeInterval)
     var needsLogin: Bool {
         switch self {
@@ -54,6 +54,8 @@ enum ServiceError: Error, Sendable {
     func reason(_ service: Service) -> String {
         let t = AppStrings.text
         switch self {
+        case .antiOffline: return t("请打开 Antigravity，未能验证本机连接", "Open Antigravity to verify the local connection", "Antigravity を開いてローカル接続を確認")
+        case .antiUnavailable: return t("请在 Antigravity 中检查额度", "Check usage in Antigravity", "Antigravity で利用状況を確認")
         case .noDesktop: return t("请在 Claude 桌面版打开用量页，或登录 Claude Code",
                                   "Open Usage in Claude Desktop or sign in to Claude Code",
                                   "Claude の使用状況を開くか Claude Code にログイン")
@@ -134,7 +136,7 @@ extension QuotaReader: UsageProvider {
     }
 }
 
-private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
         completionHandler(nil)

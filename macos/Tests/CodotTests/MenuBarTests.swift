@@ -194,7 +194,6 @@ extension AppDelegate {
         defer { UserDefaults.standard.set(original, forKey: PanelSettings.key) }
         settings = PanelSettings()
         settings.enabled = [.gpt, .claude, .anti]
-        states[.anti] = PollState()
         let gpt = FixtureReader(.success(multi))
         let failed = FixtureReader(.failure(.login))
         let weekly = FixtureReader(.success(weekOnly))
@@ -219,7 +218,7 @@ extension AppDelegate {
         let width = statusItem.length
         let buttons = overviewView.subviews.compactMap { $0 as? ActionButton }
         buttons[1].performClick(nil)
-        precondition(settings.pinned == .claude && statusItem.length == width && statusItem.button!.toolTip!.contains("—"))
+        precondition(settings.pinned == .claude && statusItem.length == width && statusItem.button?.accessibilityLabel()?.contains("—") == true)
         overviewView.change?(.claude, 0)
         precondition(settings.order.first == .claude && settings.pinned == .claude)
         appearanceItem.submenu!.performActionForItem(at: 1)
@@ -231,7 +230,8 @@ extension AppDelegate {
             precondition(overviewView.frame.height > 200)
             precondition(uninstallItem.title == AppStrings.uninstall && quitItem.title == AppStrings.quit)
             precondition(windowUninstallButton.title == AppStrings.uninstall)
-            precondition(statusItem.button?.toolTip?.hasPrefix("Codot · ") == true)
+            precondition(statusItem.button?.toolTip == nil)
+            precondition(statusItem.button?.accessibilityLabel()?.hasPrefix("Codot · ") == true)
             let titles = menu.items.map(\.title).joined(separator: " ")
             for old in ["CodexVisual", "CodexQuotaBar", "额度可视化"] {
                 precondition(!titles.contains(old))
@@ -256,8 +256,51 @@ extension AppDelegate {
         print("Native panel interactions and three concurrent fixtures passed.")
     }
 }
+func testAntigravity() {
+    let paid = #"""
+    {"response":{"groups":[{"buckets":[
+        {"bucketId":"3p-weekly","remainingFraction":0},
+        {"bucketId":"3p-5h","remainingFraction":1}]},
+        {"buckets":[{"bucketId":"gemini-weekly","remainingFraction":0.125},
+        {"bucketId":"gemini-5h","remainingFraction":0.82,"resetTime":"2099-01-01T00:00:00.123Z"}]}]}}
+    """#
+    let sample = AntigravityProvider.parse(Data(paid.utf8))!
+    precondition(!sample.isHistorical && sample.event.rateLimits.weekly?.usedPercent == 87.5)
+    precondition(sample.event.rateLimits.fiveHour?.remainingPercent == 82 && sample.event.rateLimits.fiveHour?.resetDate != nil)
+    precondition(sample.additional["Claude/GPT · 7d"]?.remainingPercent == 0)
+    precondition(sample.additional["Claude/GPT · 5h"]?.remainingPercent == 100 && sample.additional["Claude/GPT · 5h"]?.resetDate == nil)
+    let free = #"{"groups":[{"displayName":"Gemini","buckets":[{"bucketId":"weekly","remainingFraction":1}]}]}"#
+    let week = AntigravityProvider.parse(Data(free.utf8))?.event.rateLimits
+    precondition(week?.fiveHour == nil && week?.weekly?.remainingPercent == 100)
+    for bad in ["true", "null", "-1", "1.1", #"0,"disabled":true"#] {
+        precondition(AntigravityProvider.parse(Data(free.replacingOccurrences(of: "Fraction\":1", with: "Fraction\":" + bad).utf8)) == nil)
+    }
+    var state = PollState()
+    state.snapshot = sample
+    state.finish(.failure(.antiOffline), ticket: state.generation, at: Date(), interval: 60)
+    precondition(state.snapshot == nil)
+    print("Antigravity quota fixtures passed.")
+}
+testAntigravity()
+
+if CommandLine.arguments.contains("--panel") || CommandLine.arguments.contains("--names") {
+    NSApplication.shared.setActivationPolicy(.accessory)
+    let view = QuotaOverviewView()
+    for plan in ["plus", "pro", "free", "team", "unknown", nil] {
+        var state = PollState()
+        let event = RateLimitEvent(type: "codex.rate_limits", planType: plan, rateLimits: multi.event.rateLimits)
+        state.snapshot = QuotaSnapshot(event: event, logDate: Date(), readDate: Date(), source: .codexAccount)
+        var config = PanelSettings()
+        for name in ["GPT", "主号", "Work Plus"] {
+            if name != "GPT" { config.rename(.gpt, to: name) }
+            view.render(config, [.gpt: state], formatter: DateFormatter())
+            let header = view.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue.hasPrefix("≡") }
+            precondition(header?.stringValue == "≡   " + name && header?.toolTip == header?.stringValue)
+        }
+    }
+    print("Service names without plan suffixes passed.")
+}
 if CommandLine.arguments.contains("--panel") {
-    _ = NSApplication.shared
     AppDelegate().testPanel()
 }
 

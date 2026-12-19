@@ -61,8 +61,7 @@ final class QuotaOverviewView: NSView {
             let limits = snapshot?.event.rateLimits
             let header = ServiceHeader(frame: NSRect(x: 8, y: y, width: 362, height: 29))
             let name = settings.name(service)
-            let plan = snapshot?.event.planType.map { "  ·  " + AppStrings.planName($0) } ?? ""
-            label("≡   " + name + plan, x: 16, y: y + 5, width: 320, size: 13, weight: .semibold)
+            label("≡   " + name, x: 16, y: y + 5, width: 320, size: 13, weight: .semibold)
             header.menu = options?(service)
             header.addCursorRect(header.bounds, cursor: .openHand)
             addSubview(header)
@@ -98,8 +97,9 @@ final class QuotaOverviewView: NSView {
                 label(reset ?? "—", x: 299, y: y, width: 117, size: 11, secondary: true)
                 y += 22
             }
-            if limits?.fiveHour != nil || limits?.weekly == nil { row("5h", limits?.fiveHour) }
-            row("7d", limits?.weekly)
+            let prefix = service == .anti ? "Gemini · " : ""
+            if limits?.fiveHour != nil || limits?.weekly == nil { row(prefix + "5h", limits?.fiveHour) }
+            row(prefix + "7d", limits?.weekly)
             for window in [limits?.primary, limits?.secondary].compactMap({ $0 }) where ![300, 10080].contains(window.windowMinutes) {
                 row(window.period, window)
             }

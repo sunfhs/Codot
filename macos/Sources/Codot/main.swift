@@ -333,19 +333,6 @@ enum AppStrings {
         text("计划: \(value)", "Plan: \(value)", "プラン：\(value)")
     }
 
-    static func planName(_ rawValue: String?) -> String {
-        guard let rawValue else { return unknown }
-        switch rawValue.lowercased() {
-        case "plus", "chatgpt_plus", "chatgpt-plus", "chatgptplus":
-            return text("增强版", "PLUS", "PLUS")
-        case "pro", "chatgpt_pro", "chatgpt-pro", "chatgptpro":
-            return text("专业版", "PRO", "PRO")
-        default:
-            return rawValue.uppercased()
-        }
-    }
-
-
     static func dataSource(source: String, time: String) -> String {
         text("数据来源: \(source), \(time)", "Data source: \(source), \(time)", "データソース：\(source)、\(time)")
     }
@@ -372,6 +359,7 @@ enum AppStrings {
 }
 
 enum SnapshotSource: String, Sendable {
+    case antigravity
     case claude
     case claudeDesktop
     case codexAccount
@@ -382,6 +370,7 @@ enum SnapshotSource: String, Sendable {
 
     var title: String {
         switch self {
+        case .antigravity: return AppStrings.text("Antigravity 本机", "Antigravity local", "Antigravity ローカル")
         case .claude: return "Claude Code"
         case .claudeDesktop: return AppStrings.text("Claude 桌面快照", "Claude Desktop snapshot", "Claude デスクトップの記録")
         case .codexAccount:
@@ -484,7 +473,7 @@ struct QuotaSnapshot: Sendable {
     var additional: [String: QuotaWindow] = [:]
     var grantMarker: Int?
 
-    var isHistorical: Bool { source != .codexAccount && source != .claude }
+    var isHistorical: Bool { source != .codexAccount && source != .claude && source != .antigravity }
 
     var freshDesktop: Bool {
         source == .claudeDesktop && (0..<ClaudeDesktop.freshness).contains(-logDate.timeIntervalSinceNow)
@@ -1777,9 +1766,9 @@ enum QuotaStatusImage {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    var providers: [Service: any UsageProvider] = [.gpt: QuotaReader(), .claude: ClaudeProvider()]
+    var providers: [Service: any UsageProvider] = [.gpt: QuotaReader(), .claude: ClaudeProvider(), .anti: AntigravityProvider()]
     var settings = PanelSettings.load()
-    var states: [Service: PollState] = [.gpt: PollState(), .claude: PollState()]
+    var states: [Service: PollState] = [.gpt: PollState(), .claude: PollState(), .anti: PollState()]
     private var renewal = Renewal()
     private var checking = false
     private var grantMarker: Int?
@@ -2168,7 +2157,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func interval(_ service: Service) -> TimeInterval {
-        max(service == .claude ? 300 : 5, RefreshMode.current.baseInterval ?? 300)
+        let minimum: TimeInterval = service == .claude ? 300 : (service == .anti ? 60 : 5)
+        return max(minimum, RefreshMode.current.baseInterval ?? 300)
     }
 
     @objc private func refresh(_ sender: Any?) {
@@ -2313,10 +2303,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func serviceMenu(_ service: Service) -> NSMenu {
         let t = AppStrings.text
         let list = NSMenu()
-        guard service.supported else {
-            list.option(t("尚无已验证的 Mac 本地连接", "No verified Mac connection", "Mac 接続は未検証"), enabled: false) {}
-            return list
-        }
         let enabled = settings.enabled.contains(service)
         let pinned = settings.pinned == service
         list.option(t("启用", "Enable", "有効"), checked: enabled, enabled: !pinned) { [weak self] in
@@ -2569,13 +2555,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let limits = snapshot?.event.rateLimits
         let five = QuotaStatusImage.currentWindow(limits?.fiveHour, snapshot: snapshot)
         let week = QuotaStatusImage.currentWindow(limits?.weekly, snapshot: snapshot)
-        let single = service == .anti || (limits?.fiveHour == nil && limits?.weekly != nil)
+        let single = limits?.fiveHour == nil && limits?.weekly != nil
         let text = (single ? "" : "5h " + settings.percent(five) + " / ") + "7d " + settings.percent(week)
         let detail = states[service]?.failure?.reason(service) ?? snapshot.map {
             $0.source.title + " · " + timeFormatter.string(from: $0.logDate)
         } ?? "—"
-        button.toolTip = "Codot · " + settings.name(service) + " · " + settings.direction + "  " + text + "\n" + detail
-        button.setAccessibilityLabel(button.toolTip)
+        button.setAccessibilityLabel("Codot · " + settings.name(service) + " · " + settings.direction + "  " + text + "\n" + detail)
         let scale = CGFloat(settings.scale) / 100
         let darkNumbers = settings.dark && MenuBarDisplayMode.current == .numbers
         button.wantsLayer = darkNumbers

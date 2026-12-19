@@ -19,7 +19,7 @@ cat >> "$ROOT/main.swift" <<'SWIFT'
 do { try Installation.uninstall() }
 catch { exit(42) }
 SWIFT
-swiftc -module-cache-path .build/clang-module-cache -swift-version 6 "$ROOT/"*.swift Sources/Codot/{Services,Panel,ClaudeDesktop}.swift -o "$APP/Contents/MacOS/Codot"
+swiftc -module-cache-path .build/clang-module-cache -swift-version 6 "$ROOT/"*.swift Sources/Codot/{Services,Panel,ClaudeDesktop,Antigravity}.swift -o "$APP/Contents/MacOS/Codot"
 codesign --force --sign - "$APP"
 for other in CodexVisual CodexQuotaBar 'Codex Visual'; do
     mkdir "$ROOT/$other.app"
