@@ -2,7 +2,7 @@ use windows::core::PCWSTR;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
 use windows::Win32::UI::Shell::{
-    ExtractIconExW, Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_WARNING,
+    ExtractIconExW, Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIIF_WARNING,
     NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -30,10 +30,6 @@ pub enum TrayIconKind {
     Claude,
     Codex,
     Antigravity,
-}
-
-pub struct TrayIconData {
-    pub tooltip: String,
 }
 
 /// Load the same embedded icon used by the executable and desktop shortcut.
@@ -99,17 +95,16 @@ fn copy_wide<const N: usize>(s: &str, buf: &mut [u16; N]) {
     buf[len] = 0;
 }
 
-fn add(hwnd: HWND, tooltip: &str) {
+fn add(hwnd: HWND) {
     let hicon = create_icon();
     unsafe {
         let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
         nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
         nid.hWnd = hwnd;
         nid.uID = APP_TRAY_ICON_ID;
-        nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+        nid.uFlags = NIF_ICON | NIF_MESSAGE;
         nid.uCallbackMessage = WM_APP_TRAY;
         nid.hIcon = hicon;
-        copy_wide(tooltip, &mut nid.szTip);
         let _ = Shell_NotifyIconW(NIM_ADD, &nid);
         if !hicon.is_invalid() {
             let _ = DestroyIcon(hicon);
@@ -117,16 +112,15 @@ fn add(hwnd: HWND, tooltip: &str) {
     }
 }
 
-fn update(hwnd: HWND, tooltip: &str) {
+fn update(hwnd: HWND) {
     let hicon = create_icon();
     unsafe {
         let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
         nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
         nid.hWnd = hwnd;
         nid.uID = APP_TRAY_ICON_ID;
-        nid.uFlags = NIF_ICON | NIF_TIP;
+        nid.uFlags = NIF_ICON;
         nid.hIcon = hicon;
-        copy_wide(tooltip, &mut nid.szTip);
         let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
         if !hicon.is_invalid() {
             let _ = DestroyIcon(hicon);
@@ -144,14 +138,14 @@ fn remove_id(hwnd: HWND, id: u32) {
     }
 }
 
-pub fn sync(hwnd: HWND, icon: Option<&TrayIconData>) {
+pub fn sync(hwnd: HWND, visible: bool) {
     // Remove provider-specific icons left by versions before v1.9.
     remove_id(hwnd, LEGACY_CODEX_TRAY_ICON_ID);
     remove_id(hwnd, LEGACY_ANTIGRAVITY_TRAY_ICON_ID);
 
-    if let Some(icon) = icon {
-        add(hwnd, &icon.tooltip);
-        update(hwnd, &icon.tooltip);
+    if visible {
+        add(hwnd);
+        update(hwnd);
     } else {
         remove_id(hwnd, APP_TRAY_ICON_ID);
     }

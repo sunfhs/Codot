@@ -26,6 +26,9 @@ pub struct AppUsageData {
 }
 
 impl UsageData {
+    pub fn has_short_window(&self) -> bool {
+        self.session.percentage.is_some() || self.session.resets_at.is_some()
+    }
     pub fn window_expired(&self, i: usize, now: SystemTime) -> bool {
         let section = if i == 0 { &self.session } else { &self.weekly };
         if let Some(t) = section.resets_at {

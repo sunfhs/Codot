@@ -31,7 +31,6 @@ use crate::provider_icons;
 use crate::provider_poll;
 use crate::quota_refresh;
 use crate::quota_text;
-use crate::quota_tooltip;
 use crate::recovery_events;
 use crate::settings_store;
 use crate::theme;
@@ -682,23 +681,6 @@ fn format_local_system_time(local: SYSTEMTIME) -> String {
     )
 }
 
-fn service_tooltip(
-    service: &str,
-    session_text: &str,
-    weekly_text: &str,
-    show_session_window: bool,
-    show_weekly_window: bool,
-) -> String {
-    let mut parts = Vec::new();
-    if show_session_window {
-        parts.push(format!("5h {session_text}"));
-    }
-    if show_weekly_window {
-        parts.push(format!("7d {weekly_text}"));
-    }
-    format!("{service}: {}", parts.join(" | "))
-}
-
 struct QuotaAlert {
     kind: tray_icon::TrayIconKind,
     title: String,
@@ -722,7 +704,7 @@ fn collect_low_quota_alerts(state: &mut AppState, data: &AppUsageData) -> Vec<Qu
                 state.language,
                 tray_icon::TrayIconKind::Claude,
                 "claude",
-                strings.claude_code_model,
+                state.prefs.alias(Service::Claude, flyout::name(Service::Claude)),
                 usage,
                 strings,
             );
@@ -737,7 +719,7 @@ fn collect_low_quota_alerts(state: &mut AppState, data: &AppUsageData) -> Vec<Qu
                 state.language,
                 tray_icon::TrayIconKind::Codex,
                 "codex",
-                strings.codex_model,
+                state.prefs.alias(Service::Codex, flyout::name(Service::Codex)),
                 usage,
                 strings,
             );
@@ -752,7 +734,7 @@ fn collect_low_quota_alerts(state: &mut AppState, data: &AppUsageData) -> Vec<Qu
                 state.language,
                 tray_icon::TrayIconKind::Antigravity,
                 "antigravity",
-                strings.antigravity_model,
+                state.prefs.alias(Service::Antigravity, flyout::name(Service::Antigravity)),
                 usage,
                 strings,
             );
@@ -862,65 +844,9 @@ fn append_quota_alert(
     });
 }
 
-fn tray_icon_data_from_state() -> Option<tray_icon::TrayIconData> {
-    let state = lock_state();
-    match state.as_ref() {
-        Some(s) if s.has_poll_result => {
-            let mut services = Vec::new();
-            let strings = s.language.strings();
-            if s.show_claude_code {
-                services.push(service_tooltip(
-                    strings.claude_code_model,
-                    &s.session_text,
-                    &s.weekly_text,
-                    s.show_session_window,
-                    s.show_weekly_window,
-                ));
-            }
-            if s.show_codex {
-                services.push(service_tooltip(
-                    strings.codex_model,
-                    &s.codex_session_text,
-                    &s.codex_weekly_text,
-                    s.show_session_window,
-                    s.show_weekly_window,
-                ));
-            }
-            if weekly_only(s) {
-                services.push(service_tooltip(
-                    "Antigravity",
-                    "",
-                    &weekly_display(s).1,
-                    false,
-                    true,
-                ));
-            }
-            Some(tray_icon::TrayIconData {
-                tooltip: if services.is_empty() {
-                    strings.window_title.to_string()
-                } else {
-                    format!("{} · {}", quota_label(s.language, s.prefs.show_used), services.join("\n"))
-                },
-            })
-        }
-        Some(s) => {
-            let strings = s.language.strings();
-            let tooltip = match (s.show_claude_code, s.show_codex, s.show_antigravity) {
-                (false, true, false) => strings.codex_window_title,
-                (false, false, true) => strings.antigravity_window_title,
-                _ => strings.window_title,
-            };
-            Some(tray_icon::TrayIconData {
-                tooltip: tooltip.to_string(),
-            })
-        }
-        None => None,
-    }
-}
-
 fn sync_tray_icons(hwnd: HWND) {
-    let icon = tray_icon_data_from_state();
-    tray_icon::sync(hwnd, icon.as_ref());
+    let visible = lock_state().is_some();
+    tray_icon::sync(hwnd, visible);
 }
 
 fn toggle_widget_visibility(hwnd: HWND) {
@@ -1128,26 +1054,18 @@ fn effective_poll_interval(state: &AppState) -> u32 {
         .delay_ms(Instant::now(), state.poll_interval_ms)
 }
 
-fn weekly_only(s: &AppState) -> bool {
-    matches!(s.prefs.panel.pinned, Service::Antigravity)
-}
-fn weekly_display(s: &AppState) -> (f64, String) {
-    let service = &s.monitor.services[s.prefs.panel.pinned.poll_index()];
-    let Some(d) = service.data.as_ref() else {
-        return (0., "--".into());
-    };
-    if d.weekly.resets_at.is_some_and(|t| t <= SystemTime::now()) {
-        return (0., "--".into());
+fn visible_windows(s: &AppState) -> (bool, bool) {
+    let selected = (s.show_session_window, s.show_weekly_window);
+    if s.show_antigravity {
+        if let Some(data) = &s.monitor.services[Service::Antigravity.poll_index()].data {
+            match (data.has_short_window(), data.weekly.percentage.is_some()) {
+                (false, _) => return (false, true),
+                (true, false) => return (true, false),
+                _ => {}
+            }
+        }
     }
-    let mut text = poller::format_line(
-        &d.weekly,
-        s.language.strings(),
-        true,
-        s.prefs.show_used,
-        poller::UsageWindowKind::Weekly,
-    );
-    quota_refresh::mark_stale(&mut text, service.stale(SystemTime::now()));
-    (d.weekly.percentage.unwrap_or_default(), text)
+    selected
 }
 fn refresh_usage_texts(state: &mut AppState) {
     let strings = state.language.strings();
@@ -1248,6 +1166,13 @@ fn refresh_usage_texts(state: &mut AppState) {
         let now = SystemTime::now();
         let service = &state.monitor.services[id];
         if let Some(snapshot) = &service.data {
+            if id == 2 && compact {
+                for (row, text) in [(&snapshot.session, &mut *session), (&snapshot.weekly, &mut *weekly)] {
+                    if row.percentage.is_some() && row.resets_at.is_none() {
+                        text.push_str("  —");
+                    }
+                }
+            }
             if snapshot.window_expired(0, now) {
                 *session = "--".into();
             }
@@ -2242,99 +2167,6 @@ pub fn run() {
     }
 }
 
-/// Keep missing-window explanations aligned with the Codex quota cells.
-fn update_quota_tooltips() {
-    let (hwnd, regions) = {
-        let state = lock_state();
-        let Some(s) = state.as_ref() else { return };
-        let mut regions = Vec::new();
-        if !s.dragging {
-            let count = active_model_count(s.show_claude_code, s.show_codex, s.show_antigravity);
-            let (label_width, text_width) = usage_layout_widths(s.language, s.appearance);
-            let width = model_usage_width(row_bar_segment_count(count), text_width);
-            let mut left = sc(LEFT_DIVIDER_W)
-                + sc(DIVIDER_RIGHT_MARGIN)
-                + label_width
-                + sc(LABEL_RIGHT_MARGIN);
-            for (id, visible, name, session, weekly) in [
-                (
-                    0,
-                    s.show_claude_code,
-                    "Claude",
-                    &s.session_text,
-                    &s.weekly_text,
-                ),
-                (
-                    1,
-                    s.show_codex,
-                    "Codex",
-                    &s.codex_session_text,
-                    &s.codex_weekly_text,
-                ),
-                (
-                    s.prefs.panel.pinned.poll_index(),
-                    weekly_only(s),
-                    "Antigravity",
-                    &s.antigravity_session_text,
-                    &s.antigravity_weekly_text,
-                ),
-            ] {
-                if !visible {
-                    continue;
-                }
-                let description = s.monitor.services[id].description(
-                    SystemTime::now(),
-                    Instant::now(),
-                    s.language,
-                );
-                let name = s.prefs.alias(s.prefs.panel.pinned, name);
-                let mut text = format!("{name}\n{description}");
-                if let Some(d) = s.monitor.services[id].data.as_ref() {
-                    if let Some(t) = d.observed_at.and_then(native_interop::system_time_to_local) {
-                        text = format!(
-                            "{name}\n{} {:02}/{:02} {:02}:{:02}",
-                            s.language.text("桌面快照", "Desktop snapshot", "取得時刻"),
-                            t.wMonth,
-                            t.wDay,
-                            t.wHour,
-                            t.wMinute
-                        );
-                    }
-                }
-                if s.monitor.services[id].error.is_some() && session == "--" {
-                    text.push_str(s.language.text(
-                        "\n本服务本次未返回额度。",
-                        "\nThis provider did not return quota in the latest update.",
-                        "\n今回の更新では利用枠が返されませんでした。",
-                    ));
-                }
-                if name == "Codex" && s.monitor.services[id].data.is_some() {
-                    for (missing, is_weekly) in [(session == "--", false), (weekly == "--", true)] {
-                        if missing {
-                            text.push('\n');
-                            text.push_str(quota_tooltip::message(s.language, is_weekly));
-                        }
-                    }
-                }
-                text.push_str(" · ");
-                text.push_str(quota_label(s.language, s.prefs.show_used));
-                regions.push((
-                    RECT {
-                        left,
-                        top: 0,
-                        right: left + width,
-                        bottom: sc(WIDGET_HEIGHT),
-                    },
-                    text,
-                ));
-                left += width + sc(MODEL_RIGHT_MARGIN);
-            }
-        }
-        (s.hwnd.to_hwnd(), regions)
-    };
-    quota_tooltip::sync(hwnd, regions);
-}
-
 // GDI rasterizes glyph edges against the selected background. In explicit dark
 // mode keep that surface intact, even when Explorer uses a light taskbar.
 fn composite_widget(pixels: &mut [u32], width: usize, palette: Palette, bg: Color) {
@@ -2375,7 +2207,6 @@ fn composite_widget(pixels: &mut [u32], width: usize, palette: Palette, bg: Colo
 /// Render taskbar content via UpdateLayeredWindow.
 fn render_layered() {
     refresh_dpi();
-    update_quota_tooltips();
     let (
         hwnd_val,
         is_dark,
@@ -2420,15 +2251,15 @@ fn render_layered() {
                 s.codex_session_text.clone(),
                 s.codex_weekly_percent,
                 s.codex_weekly_text.clone(),
-                0.0,
-                "--".to_owned(),
-                weekly_display(s).0,
-                weekly_display(s).1,
+                s.antigravity_session_percent,
+                s.antigravity_session_text.clone(),
+                s.antigravity_weekly_percent,
+                s.antigravity_weekly_text.clone(),
                 s.show_claude_code,
                 s.show_codex,
-                weekly_only(s),
-                !weekly_only(s) && s.show_session_window,
-                weekly_only(s) || s.show_weekly_window,
+                s.show_antigravity,
+                visible_windows(s).0,
+                visible_windows(s).1,
             ),
             None => return,
         }
@@ -2692,11 +2523,7 @@ fn paint_content(
                 is_dark,
                 appearance,
                 text_color,
-                if show_antigravity {
-                    "+"
-                } else {
-                    strings.session_window
-                },
+                strings.session_window,
                 session_pct,
                 session_text,
                 codex_session_pct,
@@ -3912,7 +3739,6 @@ unsafe extern "system" fn wnd_proc(
                 state.as_mut().and_then(|s| s.recovery_watch.take())
             };
             drop(watch);
-            quota_tooltip::clear();
             let hook = {
                 let state = lock_state();
                 state.as_ref().and_then(|s| s.win_event_hook)
@@ -4066,7 +3892,13 @@ fn show_context_menu(hwnd: HWND) {
 
         // Models submenu
         let models_menu = CreatePopupMenu().unwrap();
-        let claude_model = native_interop::wide_str("Claude");
+        let menu_name = |k| {
+            let state = lock_state();
+            let base = flyout::name(k);
+            let label = state.as_ref().map_or(base, |s| s.prefs.alias(k, base));
+            native_interop::wide_str(&label.replace('&', "&&"))
+        };
+        let claude_model = menu_name(Service::Claude);
         let claude_flags = if show_claude_code {
             MF_CHECKED
         } else {
@@ -4079,7 +3911,7 @@ fn show_context_menu(hwnd: HWND) {
             PCWSTR::from_raw(claude_model.as_ptr()),
         );
 
-        let codex_model = native_interop::wide_str(strings.codex_model);
+        let codex_model = menu_name(Service::Codex);
         let codex_flags = if show_codex {
             MF_CHECKED
         } else {
@@ -4092,7 +3924,7 @@ fn show_context_menu(hwnd: HWND) {
             PCWSTR::from_raw(codex_model.as_ptr()),
         );
 
-        let antigravity_model = native_interop::wide_str(strings.antigravity_model);
+        let antigravity_model = menu_name(Service::Antigravity);
         let antigravity_flags = if show_antigravity {
             MF_CHECKED
         } else {
@@ -4561,15 +4393,15 @@ fn paint(hdc: HDC, hwnd: HWND) {
                 s.codex_session_text.clone(),
                 s.codex_weekly_percent,
                 s.codex_weekly_text.clone(),
-                0.0,
-                "--".to_owned(),
-                weekly_display(s).0,
-                weekly_display(s).1,
+                s.antigravity_session_percent,
+                s.antigravity_session_text.clone(),
+                s.antigravity_weekly_percent,
+                s.antigravity_weekly_text.clone(),
                 s.show_claude_code,
                 s.show_codex,
-                weekly_only(s),
-                !weekly_only(s) && s.show_session_window,
-                weekly_only(s) || s.show_weekly_window,
+                s.show_antigravity,
+                visible_windows(s).0,
+                visible_windows(s).1,
             ),
             None => return,
         }
@@ -4962,24 +4794,6 @@ mod tests {
             }
             ReleaseDC(HWND::default(), hdc);
         }
-    }
-
-    #[test]
-    fn service_tooltip_combines_visible_quota_rows() {
-        assert_eq!(
-            service_tooltip(
-                "Codex",
-                "剩余13% 19:04重置",
-                "剩余86% 07/18重置",
-                true,
-                true
-            ),
-            "Codex: 5h 剩余13% 19:04重置 | 7d 剩余86% 07/18重置"
-        );
-        assert_eq!(
-            service_tooltip("Claude Code", "13%", "86%", false, true),
-            "Claude Code: 7d 86%"
-        );
     }
 
     fn test_settings_json(language: &str) -> String {

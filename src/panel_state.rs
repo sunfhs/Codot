@@ -182,23 +182,6 @@ impl Panel {
     }
 }
 
-/// None means the window is unsupported. A supported but unavailable
-/// window still occupies a row so a network failure cannot change layout.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Window {
-    Short,
-    Week,
-}
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Row {
-    pub window: Window,
-    pub used: Option<f64>,
-    pub reset_unix: Option<u64>,
-}
-pub fn display_rows(short: Option<Row>, week: Option<Row>) -> Vec<Row> {
-    [short, week].into_iter().flatten().collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -244,22 +227,6 @@ mod tests {
         let p = Panel::restore(&[Claude, Claude], None, [true; 3]);
         assert_eq!(p.rows, [Claude, Codex, Antigravity]);
         assert_eq!(p.pinned, Codex);
-    }
-    #[test]
-    fn weekly_only_and_missing_are_distinct() {
-        let week = Row {
-            window: Window::Week,
-            used: Some(100.0),
-            reset_unix: None,
-        };
-        let short = Row {
-            window: Window::Short,
-            used: None,
-            reset_unix: None,
-        };
-        assert_eq!(display_rows(None, Some(week)), vec![week]);
-        assert_eq!(display_rows(Some(short), Some(week)), vec![short, week]);
-        assert_eq!(display_rows(None, None), vec![]);
     }
     #[test]
     fn legacy_single_service_survives() {

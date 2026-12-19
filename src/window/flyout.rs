@@ -1,6 +1,6 @@
 //! Native, UI-thread-only quota popup. Never hold STATE across Win32 calls.
 use super::*;
-use crate::panel_state::{self, Row, Service::*, Window};
+use crate::panel_state::Service::*;
 use std::cell::Cell;
 use windows::core::w;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -76,9 +76,9 @@ fn rect(x: i32, y: i32, w: i32, h: i32) -> RECT {
         bottom: px(y + h),
     }
 }
-fn name(k: Service) -> &'static str {
+pub(super) fn name(k: Service) -> &'static str {
     match k {
-        Codex => "GPT 主号",
+        Codex => "GPT",
         Claude => "Claude",
         Antigravity => "Antigravity",
     }
@@ -161,6 +161,7 @@ fn view() -> View {
 fn extra_rows(v: &View) -> Vec<(Service, &str, &crate::models::UsageSection, bool)> {
     v.items
         .iter()
+        .filter(|i| i.key != Antigravity)
         .filter_map(|i| i.data.as_ref().map(|d| (i, d)))
         .flat_map(|(i, d)| {
             d.additional
@@ -169,12 +170,31 @@ fn extra_rows(v: &View) -> Vec<(Service, &str, &crate::models::UsageSection, boo
         })
         .collect()
 }
-fn item_height(it: &Item) -> i32 {
-    if matches!(it.key, Antigravity) {
-        62
-    } else {
-        ITEM
+fn detail_rows(
+    k: Service,
+    d: &crate::models::UsageData,
+) -> Vec<(&str, &crate::models::UsageSection, bool)> {
+    if k != Antigravity {
+        return vec![("5h", &d.session, false), ("7d", &d.weekly, true)];
     }
+    let mut rows = Vec::with_capacity(4);
+    if d.has_short_window() {
+        rows.push(("Gemini · 5h", &d.session, false));
+    }
+    if d.weekly.percentage.is_some() {
+        rows.push(("Gemini · 7d", &d.weekly, true));
+    }
+    for (name, section) in &d.additional {
+        rows.push((name.as_str(), section, name.ends_with("7d")));
+    }
+    rows
+}
+fn item_height(it: &Item) -> i32 {
+    if it.key != Antigravity {
+        return ITEM;
+    }
+    let count = it.data.as_ref().map_or(0, |d| detail_rows(it.key, d).len());
+    42 + 20 * count.max(1) as i32
 }
 fn top(v: &View, i: usize) -> i32 {
     4 + v.items.iter().take(i).map(item_height).sum::<i32>()
@@ -636,7 +656,11 @@ impl Canvas {
             0,
             280,
             44,
-            &format!("{} · {}", v.lang.text("其他额度", "Other limits", "その他の利用枠"), quota_label(v.lang, v.prefs.show_used)),
+            &format!(
+                "{} · {}",
+                v.lang.text("其他额度", "Other limits", "その他の利用枠"),
+                quota_label(v.lang, v.prefs.show_used)
+            ),
             2,
             self.fg,
             DT_LEFT,
@@ -733,9 +757,9 @@ impl Canvas {
                         "Claude Code · 自動更新",
                     ),
                     Antigravity => l.text(
-                        "本机 Antigravity · 后台查询",
+                        "本机客户端 · Gemini 与 Claude/GPT",
                         "Local Antigravity service",
-                        "設定 → モデル",
+                        "ローカル · Gemini と Claude/GPT",
                     ),
                 }
             };
@@ -852,14 +876,7 @@ impl Canvas {
                 y + 6,
                 106,
                 24,
-                v.prefs.alias(
-                    k,
-                    if k == Codex {
-                        l.text("GPT 主号", "GPT · Codex", "GPT メイン")
-                    } else {
-                        name(k)
-                    },
-                ),
+                v.prefs.alias(k, name(k)),
                 2,
                 self.fg,
                 DT_LEFT,
@@ -893,8 +910,8 @@ impl Canvas {
                 Some(_) if it.data.is_some() && k != Codex => l.text("快照", "Saved", "記録"),
                 Some(_) if k == Antigravity => l.text(
                     "请启动 Antigravity 并登录",
-                    "Open Local Antigravity service",
-                    "設定 → モデルを開く",
+                    "Open Antigravity and sign in",
+                    "Antigravity にログインしてください",
                 ),
                 Some(poller::PollError::RequestFailed) if k == Claude => l.text(
                     "请打开 Claude 桌面版用量页",
@@ -933,33 +950,18 @@ impl Canvas {
                 None => "",
             };
             if let Some(data) = &it.data {
-                let make = |window, section: &crate::models::UsageSection| {
-                    let expired = data.window_expired(usize::from(window == Window::Week), now);
-                    Some(Row {
-                        window,
-                        used: section.percentage.filter(|p| !expired && p.is_finite()),
-                        reset_unix: section
-                            .resets_at
-                            .and_then(|r| r.duration_since(UNIX_EPOCH).ok())
-                            .map(|r| r.as_secs()),
-                    })
-                };
-                let rows = panel_state::display_rows(
-                    if matches!(k, Antigravity) {
-                        Option::None
-                    } else {
-                        make(Window::Short, &data.session)
-                    },
-                    make(Window::Week, &data.weekly),
-                );
                 let mut expired = false;
-                for (j, r) in rows.iter().enumerate() {
+                let bar_x = if k == Antigravity { 166 } else { 86 };
+                let bar_w = 240 - bar_x;
+                for (j, (title, section, weekly)) in detail_rows(k, data).into_iter().enumerate() {
                     let yy = y + 32 + j as i32 * 20;
-                    let weekly = r.window == Window::Week;
-                    let reset = r
-                        .reset_unix
-                        .and_then(|t| UNIX_EPOCH.checked_add(Duration::from_secs(t)));
-                    let elapsed = data.window_expired(usize::from(weekly), now);
+                    let reset = section.resets_at;
+                    let elapsed = if k == Antigravity {
+                        reset.is_some_and(|t| t <= now)
+                    } else {
+                        data.window_expired(usize::from(weekly), now)
+                    };
+                    let used = section.percentage.filter(|p| !elapsed && p.is_finite());
                     expired |= elapsed;
                     let time = if elapsed {
                         l.text("待刷新", "Wait", "待機中").to_owned()
@@ -975,29 +977,21 @@ impl Canvas {
                             })
                             .unwrap_or_else(|| "—".into())
                     };
-                    let remaining = r.used.map(|p| poller::display_percent(poller::remaining_percentage(p)));
-                    let shown = r.used.map(|p| poller::quota_percent(p, v.prefs.show_used));
+                    let remaining =
+                        used.map(|p| poller::display_percent(poller::remaining_percentage(p)));
+                    let shown = used.map(|p| poller::quota_percent(p, v.prefs.show_used));
                     let fill = match remaining {
                         Some(0..=5) => self.critical,
                         Some(6..=20) => self.warning,
                         _ => color,
                     };
-                    self.text(
-                        52,
-                        yy,
-                        26,
-                        20,
-                        if weekly { "7d" } else { "5h" },
-                        0,
-                        self.muted,
-                        DT_LEFT,
-                    );
-                    self.fill(86, yy + 8, 154, 4, self.track, 2);
+                    self.text(52, yy, bar_x - 56, 20, title, 0, self.muted, DT_LEFT);
+                    self.fill(bar_x, yy + 8, bar_w, 4, self.track, 2);
                     if let Some(n) = shown {
                         self.fill(
-                            86,
+                            bar_x,
                             yy + 8,
-                            (1.54 * n).round() as i32,
+                            (bar_w as f64 * n / 100.).round() as i32,
                             4,
                             if it.stale { self.quiet } else { fill },
                             2,
@@ -1440,6 +1434,63 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 mod layout_tests {
     use super::*;
     #[test]
+    fn native_four_row_layout_draws_each_track_and_fits_labels() {
+        let mut d = crate::models::UsageData::default();
+        d.session.percentage = Some(50.);
+        d.weekly.percentage = Some(25.);
+        for title in ["Claude/GPT · 5h", "Claude/GPT · 7d"] {
+            d.additional.push((title.to_owned(), d.session.clone()));
+        }
+        let v = View {
+            prefs: Preferences::new(true, true),
+            items: vec![Item {
+                key: Antigravity,
+                data: Some(d),
+                time: None,
+                busy: false,
+                error: None,
+                stale: false,
+            }],
+            dark: true,
+            lang: LanguageId::English,
+            interval: 60000,
+            alert: 0,
+            left: false,
+        };
+        unsafe {
+            let screen = GetDC(HWND::default());
+            let dc = CreateCompatibleDC(screen);
+            let bitmap = CreateCompatibleBitmap(screen, px(360), px(height(&v)));
+            let old = SelectObject(dc, bitmap);
+            let canvas = Canvas::new(dc, true);
+            canvas.list(&v);
+            let old_font = SelectObject(dc, canvas.fonts[0]);
+            for (i, (label, _, _)) in detail_rows(Antigravity, v.items[0].data.as_ref().unwrap())
+                .into_iter()
+                .enumerate()
+            {
+                let mut size = SIZE::default();
+                let wide = label.encode_utf16().collect::<Vec<_>>();
+                assert!(GetTextExtentPoint32W(dc, &wide, &mut size).as_bool());
+                assert!(size.cx <= px(110), "{label} requires {} pixels", size.cx);
+                let y = px(4 + 32 + 20 * i as i32 + 10);
+                assert_eq!(
+                    GetPixel(dc, px(234), y).0,
+                    rgb(canvas.track).to_colorref(),
+                    "{label}"
+                );
+                assert_ne!(GetPixel(dc, px(170), y).0, rgb(canvas.track).to_colorref());
+            }
+            SelectObject(dc, old_font);
+            drop(canvas);
+            SelectObject(dc, old);
+            let _ = DeleteObject(bitmap);
+            let _ = DeleteDC(dc);
+            ReleaseDC(HWND::default(), screen);
+        }
+    }
+
+    #[test]
     fn weekly_height_stays_compact() {
         let mut row = Item {
             key: Antigravity,
@@ -1450,6 +1501,21 @@ mod layout_tests {
             stale: false,
         };
         assert_eq!(item_height(&row), 62);
+        let data = row.data.as_mut().unwrap();
+        data.weekly.percentage = Some(30.);
+        assert_eq!(detail_rows(Antigravity, data)[0].0, "Gemini · 7d");
+        data.session.percentage = Some(0.);
+        assert_eq!(item_height(&row), ITEM);
+        let d = row.data.as_mut().unwrap();
+        d.additional
+            .push(("Claude/GPT · 5h".into(), Default::default()));
+        d.additional
+            .push(("Claude/GPT · 7d".into(), Default::default()));
+        assert_eq!(item_height(&row), 122);
+        assert_eq!(
+            [name(Codex), name(Claude), name(Antigravity)],
+            ["GPT", "Claude", "Antigravity"]
+        );
         row.data = None;
         assert_eq!(item_height(&row), 62);
     }

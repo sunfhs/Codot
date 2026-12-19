@@ -2,6 +2,8 @@
 //! Never supply tokens, open a login flow or take CLI output as proof of renewal.
 use std::{
     fs::{self, OpenOptions},
+    io::Write,
+    os::windows::io::AsRawHandle,
     os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -14,9 +16,10 @@ use std::{
 use windows::{
     core::PCWSTR,
     Win32::{
-        Foundation::HWND,
+        Foundation::{CloseHandle, HANDLE, HWND},
         Security::{Cryptography::*, WinTrust::*},
         Storage::FileSystem::FILE_SHARE_READ,
+        System::JobObjects::*,
         System::Threading::CREATE_NO_WINDOW,
     },
 };
@@ -120,6 +123,9 @@ pub fn renew_if_needed() -> bool {
     } else {
         0
     };
+    let started = Instant::now();
+    let mut runs = 0;
+    let mut route = "none";
     let mut outcome = None;
     let renewed = retry.check(
         Instant::now(),
@@ -127,7 +133,28 @@ pub fn renew_if_needed() -> bool {
         crate::poller::claude_expiry,
         || {
             let cli = bundled_cli(attempt);
-            let result = cli.as_ref().and_then(|(_, path)| status(path));
+            let result = cli.as_ref().and_then(|(_, path)| {
+                // A follow-up status check restored the expired session in
+                // two live incidents. Bound the retry and stop on logout or rotation.
+                let mut result = None;
+                for pass in 0..2 {
+                    if crate::poller::claude_expiry() != before {
+                        break;
+                    }
+                    runs += 1;
+                    result = status(path, &mut route);
+                    if result != Some(true) {
+                        break;
+                    }
+                    for _ in 0..if pass == 0 { 16 } else { 6 } {
+                        if crate::poller::claude_expiry() != before {
+                            return result;
+                        }
+                        std::thread::sleep(Duration::from_millis(500));
+                    }
+                }
+                result
+            });
             outcome = Some((cli.map(|(version, _)| version), result));
         },
     );
@@ -145,6 +172,8 @@ pub fn renew_if_needed() -> bool {
         let report = serde_json::json!({
             "attempt_unix": wall.as_secs(), "cli_version": version,
             "command_ok": result, "expiry_advanced": renewed,
+            "launcher": route, "status_runs": runs, "attempt_number": attempt + 1, "elapsed_ms": started.elapsed().as_millis(),
+            "codot_version": env!("CARGO_PKG_VERSION"),
             "before_expiry_ms": before, "after_expiry_ms": after
         });
         let _ = fs::write(
@@ -206,29 +235,120 @@ fn bundled_cli(attempt: usize) -> Option<(Vec<u32>, PathBuf)> {
     choose_cli(candidates, attempt)
 }
 
-fn status(exe: &Path) -> Option<bool> {
+// Constant script. Only the verified executable path crosses the process
+// boundary. Wait for our job assignment before starting the CLI.
+const STATUS_PS: &str = r#"if ([Console]::ReadLine() -ne 'go') {exit 2}; & $env:CODOT_VERIFIED_CLI auth status --text *> $null; exit $LASTEXITCODE"#;
+
+struct ChildJob(HANDLE);
+impl Drop for ChildJob {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+fn shell_path() -> Option<PathBuf> {
+    let custom = fs::read_to_string(dirs::config_dir()?.join("CodexUsage/pwsh-path.txt"))
+        .ok()
+        .map(|s| PathBuf::from(s.trim()));
+    if let Some(path) = custom
+        .filter(|p| p.is_absolute() && p.file_name() == Some("pwsh.exe".as_ref()) && p.is_file())
+    {
+        return Some(path);
+    }
+    Some(
+        PathBuf::from(std::env::var_os("SystemRoot")?)
+            .join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
+    )
+}
+
+fn status(exe: &Path, route: &mut &'static str) -> Option<bool> {
     let _guard = OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ.0)
         .open(&exe)
         .ok()?;
-    if !verified(&exe) {
+    if !verified(exe, "Anthropic, PBC") {
         return None;
     }
-    let mut child = Command::new(&exe)
-        .args(["auth", "status", "--text"])
-        .current_dir(dirs::home_dir()?)
+    let shell = shell_path().and_then(|p| {
+        let lock = OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ.0)
+            .open(&p)
+            .ok()?;
+        verified(&p, "Microsoft Corporation").then_some((p, lock))
+    });
+    let mut job = None;
+    let mut command = Command::new(shell.as_ref().map_or(exe, |(p, _)| p.as_path()));
+    if let Some((p, _)) = &shell {
+        *route = if p.file_name() == Some("pwsh.exe".as_ref()) {
+            "pwsh"
+        } else {
+            "powershell"
+        };
+        unsafe {
+            let handle = ChildJob(CreateJobObjectW(None, PCWSTR::null()).ok()?);
+            let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            SetInformationJobObject(
+                handle.0,
+                JobObjectExtendedLimitInformation,
+                std::ptr::addr_of!(limits).cast(),
+                std::mem::size_of_val(&limits) as u32,
+            )
+            .ok()?;
+            job = Some(handle);
+        }
+        command
+            .args([
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                STATUS_PS,
+            ])
+            .env("CODOT_VERIFIED_CLI", exe)
+            .stdin(Stdio::piped());
+    } else {
+        *route = "direct";
+        command
+            .args(["auth", "status", "--text"])
+            .stdin(Stdio::null());
+    }
+    let mut child = command
+        .current_dir(dirs::config_dir()?.join("CodexUsage"))
         .env("DISABLE_AUTOUPDATER", "1")
-        .env("DISABLE_TELEMETRY", "1")
         .env_remove("ANTHROPIC_API_KEY")
         .env_remove("ANTHROPIC_AUTH_TOKEN")
         .env_remove("CLAUDE_CODE_OAUTH_TOKEN")
         .creation_flags(CREATE_NO_WINDOW.0)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    if let Some(handle) = job.as_ref() {
+        let assigned =
+            unsafe { AssignProcessToJobObject(handle.0, HANDLE(child.as_raw_handle())).is_ok() };
+        if !assigned
+            || !child
+                .stdin
+                .take()
+                .is_some_and(|mut s| s.write_all(b"go\r\n").is_ok())
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+    }
+    // Match a redirected CLI invocation. Drain directly into a sink, never log it.
+    if let Some(mut out) = child.stdout.take() {
+        let _ = std::thread::Builder::new()
+            .name("auth-discard".into())
+            .spawn(move || {
+                let _ = std::io::copy(&mut out, &mut std::io::sink());
+            });
+    }
     let start = Instant::now();
     loop {
         match child.try_wait() {
@@ -245,7 +365,7 @@ fn status(exe: &Path) -> Option<bool> {
     }
 }
 
-fn verified(path: &Path) -> bool {
+pub(crate) fn verified(path: &Path, publisher: &str) -> bool {
     let wide: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
     let mut file = WINTRUST_FILE_INFO {
         cbStruct: std::mem::size_of::<WINTRUST_FILE_INFO>() as u32,
@@ -292,7 +412,7 @@ fn verified(path: &Path) -> bool {
                 ) as usize;
                 len > 1
                     && len <= name.len()
-                    && String::from_utf16_lossy(&name[..len - 1]) == "Anthropic, PBC"
+                    && String::from_utf16_lossy(&name[..len - 1]) == publisher
             })();
         data.dwStateAction = WTD_STATEACTION_CLOSE;
         let _ = WinVerifyTrust(
@@ -370,7 +490,13 @@ mod tests {
     #[test]
     #[ignore]
     fn local_status_only() {
-        assert!(!verified(&std::env::current_exe().unwrap()));
-        assert_eq!(status(&bundled_cli(0).unwrap().1), Some(true));
+        assert!(!verified(
+            &std::env::current_exe().unwrap(),
+            "Anthropic, PBC"
+        ));
+        let mut route = "none";
+        assert_eq!(status(&bundled_cli(0).unwrap().1, &mut route), Some(true));
+        assert!(matches!(route, "pwsh" | "powershell"));
+        println!("launcher={route}");
     }
 }
