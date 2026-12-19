@@ -52,8 +52,8 @@ pub type CredentialWatchSnapshot = Vec<String>;
 
 #[derive(Deserialize)]
 struct UsageResponse {
-    five_hour: Option<UsageBucket>,
-    seven_day: Option<UsageBucket>,
+    five_hour: Option<serde_json::Value>,
+    seven_day: Option<serde_json::Value>,
     #[serde(flatten)]
     extra: std::collections::BTreeMap<String, serde_json::Value>,
 }
@@ -106,16 +106,10 @@ pub fn poll_provider(id: usize) -> Result<UsageData, PollError> {
 }
 
 fn poll_claude_code() -> Result<UsageData, PollError> {
-    if let Some(d) = crate::desktop::read(0) {
-        return Ok(d);
-    }
-    let creds = match read_windows_credentials() {
-        Some(c) => c,
-        None => {
-            return Err(PollError::RequestFailed);
-        }
+    // A weekly-only desktop sidebar must not short-circuit the account usage request.
+    let Some(creds) = read_windows_credentials() else {
+        return crate::desktop::read(0).ok_or(PollError::RequestFailed);
     };
-
     if is_token_expired(creds.expires_at) {
         return Err(PollError::TokenExpired);
     }
@@ -182,8 +176,10 @@ pub fn credential_watch_snapshot(mode: CredentialWatchMode) -> CredentialWatchSn
         .into_iter()
         .filter_map(|source| credential_watch_signature(&source))
         .collect();
-    if let Some(p) = crate::desktop::history_file() {
-        snapshot.push(windows_credential_watch_signature(&p));
+    if windows_credential_source().is_none_or(|CredentialSource::Windows(p)| !p.is_file()) {
+        if let Some(p) = crate::desktop::history_file() {
+            snapshot.push(windows_credential_watch_signature(&p));
+        }
     }
     snapshot.sort();
     snapshot.dedup();
@@ -263,21 +259,53 @@ fn try_usage_endpoint(token: &str) -> Result<Option<UsageData>, PollError> {
 }
 
 fn claude_usage_from_response(response: UsageResponse) -> Option<UsageData> {
-    if response.five_hour.is_none() && response.seven_day.is_none() {
-        return None;
-    }
     let mut data = UsageData::default();
-
-    if let Some(bucket) = &response.five_hour {
-        data.session.percentage = Some(bucket.utilization);
-        data.session.resets_at = parse_iso8601(bucket.resets_at.as_deref());
+    let limits = response.extra.get("limits").and_then(|v| v.as_array());
+    for (is_session, legacy, dest) in [
+        (true, response.five_hour, &mut data.session),
+        (false, response.seven_day, &mut data.weekly),
+    ] {
+        let group = if is_session { "session" } else { "weekly" };
+        let bucket = limits
+            .into_iter()
+            .flatten()
+            .find_map(|item| {
+                let kind = item["kind"].as_str()?;
+                if item["group"].as_str().is_some_and(|g| g != group)
+                    || item["scope"]["model"].is_object()
+                {
+                    return None;
+                }
+                if !(if is_session {
+                    kind == "session"
+                } else {
+                    matches!(kind, "weekly_all" | "all_models" | "weekly_models")
+                }) {
+                    return None;
+                }
+                let utilization = item["percent"]
+                    .as_f64()
+                    .filter(|v| (0.0..=100.0).contains(v))?;
+                let resets_at = item["resets_at"]
+                    .as_str()
+                    .or_else(|| item["resetsAt"].as_str())
+                    .map(str::to_owned);
+                Some(UsageBucket {
+                    utilization,
+                    resets_at,
+                })
+            })
+            .or_else(|| {
+                serde_json::from_value::<UsageBucket>(legacy?)
+                    .ok()
+                    .filter(|b| (0.0..=100.0).contains(&b.utilization))
+            });
+        if let Some(b) = bucket {
+            dest.percentage = Some(b.utilization);
+            dest.resets_at = parse_iso8601(b.resets_at.as_deref());
+        }
     }
-
-    if let Some(bucket) = &response.seven_day {
-        data.weekly.percentage = Some(bucket.utilization);
-        data.weekly.resets_at = parse_iso8601(bucket.resets_at.as_deref());
-    }
-
+    data.session.percentage.or(data.weekly.percentage)?;
     for (key, entry) in response.extra {
         let Some(model) = key.strip_prefix("seven_day_") else {
             continue;
@@ -517,19 +545,26 @@ fn is_token_expired(expires_at: Option<i64>) -> bool {
 /// Parse an ISO 8601 timestamp string into a SystemTime.
 fn parse_iso8601(s: Option<&str>) -> Option<SystemTime> {
     let s = s?;
-    // Strip timezone offset to get "YYYY-MM-DDTHH:MM:SS" or with fractional seconds
-    // The API returns formats like "2026-03-05T08:00:00.321598+00:00"
-    let datetime_part = s.split('+').next().unwrap_or(s);
-    let datetime_part = datetime_part.split('Z').next().unwrap_or(datetime_part);
-
-    // Try parsing with and without fractional seconds
-    let formats = ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S"];
-    for fmt in &formats {
-        if let Ok(secs) = parse_datetime_to_unix(datetime_part, fmt) {
-            return Some(UNIX_EPOCH + Duration::from_secs(secs));
+    let (local, offset) = if let Some(utc) = s.strip_suffix('Z') {
+        (utc, 0i64)
+    } else if let Some(i) = s.get(11..)?.find(['+', '-']).map(|i| i + 11) {
+        let (h, m) = s.get(i + 1..)?.split_once(':')?;
+        let hours: i64 = h.parse().ok()?;
+        let minutes: i64 = m.parse().ok()?;
+        if !(0..24).contains(&hours) || !(0..60).contains(&minutes) {
+            return None;
         }
-    }
-    None
+        (
+            &s[..i],
+            (hours * 3600 + minutes * 60) * if s.as_bytes()[i] == b'-' { -1 } else { 1 },
+        )
+    } else {
+        (s, 0)
+    };
+    let secs = parse_datetime_to_unix(local, "")
+        .ok()?
+        .checked_add_signed(-offset)?;
+    UNIX_EPOCH.checked_add(Duration::from_secs(secs))
 }
 
 /// Minimal datetime parser — avoids pulling in chrono/time crates.
@@ -556,6 +591,15 @@ fn parse_datetime_to_unix(s: &str, _fmt: &str) -> Result<u64, ()> {
     let min: u64 = time_parts[1].parse().map_err(|_| ())?;
     let sec: u64 = time_parts[2].parse().map_err(|_| ())?;
 
+    if !(1970..=9999).contains(&year)
+        || !(1..=12).contains(&month)
+        || day == 0
+        || hour >= 24
+        || min >= 60
+        || sec >= 60
+    {
+        return Err(());
+    }
     // Days from year (using a simplified calculation for dates after 1970)
     let mut days: u64 = 0;
     for y in 1970..year {
@@ -563,6 +607,9 @@ fn parse_datetime_to_unix(s: &str, _fmt: &str) -> Result<u64, ()> {
     }
 
     let month_days = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if day > month_days[month as usize] + u64::from(month == 2 && is_leap(year)) {
+        return Err(());
+    }
     for m in 1..month {
         days += month_days[m as usize];
         if m == 2 && is_leap(year) {
@@ -763,6 +810,18 @@ mod tests {
     }
 
     #[test]
+    fn claude_account_usage_prefers_measured_plan_limits() {
+        let source = serde_json::json!({"five_hour":{"utilization":100},"seven_day":{"utilization":71},"limits":[{"kind":"session","group":"weekly","percent":88},{"kind":"session","percent":6,"resets_at":"2026-12-18T08:20:00Z"},{"kind":"weekly_all","group":"weekly","percent":68}]});
+        let u = claude_usage_from_response(serde_json::from_value(source).unwrap()).unwrap();
+        assert_eq!(u.session.percentage, Some(6.));
+        assert!(u.session.resets_at.is_some());
+        assert_eq!(u.weekly.percentage, Some(68.));
+        let source = serde_json::json!({"limits":[{"kind":"session","percent":0},{"kind":"weekly_all","percent":101}]});
+        let u = claude_usage_from_response(serde_json::from_value(source).unwrap()).unwrap();
+        assert_eq!(u.session.percentage, Some(0.));
+        assert_eq!(u.weekly.percentage, None);
+    }
+    #[test]
     fn missing_claude_window_is_not_full() {
         let data = claude_usage_from_response(
             serde_json::from_str(r#"{"five_hour":null,"seven_day":{"utilization":0}}"#).unwrap(),
@@ -780,6 +839,14 @@ mod tests {
         assert!(claude_usage_from_response(serde_json::from_str("{}").unwrap()).is_none());
     }
 
+    #[test]
+    fn claude_reset_respects_timezone() {
+        let utc = parse_iso8601(Some("2026-12-18T08:20:00Z"));
+        assert!(utc.is_some());
+        assert_eq!(parse_iso8601(Some("2026-12-18T17:20:00.125+09:00")), utc);
+        assert_eq!(parse_iso8601(Some("2026-12-18T03:20:00-05:00")), utc);
+        assert_eq!(parse_iso8601(Some("2026-13-18T01:20:00Z")), None);
+    }
     #[test]
     fn percentage_endpoints_are_exact() {
         assert_eq!(

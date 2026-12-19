@@ -725,7 +725,7 @@ impl Canvas {
                         "ローカルの Codex セッション",
                     ),
                     Claude => l.text(
-                        "桌面用量页 · 本地记录",
+                        "Claude Code 后台 · 桌面备用",
                         "Desktop usage / history",
                         "デスクトップの使用状況",
                     ),
@@ -1037,6 +1037,16 @@ impl Canvas {
                             status.to_string()
                         };
                         label = format!("{} {:02}:{:02}", source, t.wHour, t.wMinute)
+                    }
+                }
+                if k == Claude && data.observed_at.is_none() && it.error.is_none() {
+                    if let Some(t) = it.time.and_then(native_interop::system_time_to_local) {
+                        label = format!(
+                            "{} {:02}:{:02}",
+                            l.text("后台", "Synced", "同期"),
+                            t.wHour,
+                            t.wMinute
+                        );
                     }
                 }
                 if k == Claude {

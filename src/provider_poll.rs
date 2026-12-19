@@ -708,6 +708,31 @@ mod tests {
         m.finish(j, attempt, now, wall, 900_000, true)
     }
     #[test]
+    fn claude_background_poll_is_due_without_opening_the_panel() {
+        let start = Instant::now();
+        let wall = SystemTime::now();
+        let mut m = Monitor::new([true, false, false, false], start);
+        for (i, used) in [6.0, 9.0, 12.0].into_iter().enumerate() {
+            let elapsed = Duration::from_secs(300 * i as u64);
+            let now = start + elapsed;
+            if i > 0 {
+                assert!(m.plan(now - Duration::from_secs(1)).is_empty());
+            }
+            let job = m.plan(now).remove(0);
+            assert_eq!(job.id, 0);
+            let attempt = execute(&job, || Ok(usage(used)), |_| vec![]);
+            assert!(
+                m.finish(&job, attempt, now, wall + elapsed, 60000, true)
+                    .successful
+            );
+            assert_eq!(
+                m.cached().claude_code.unwrap().session.percentage,
+                Some(used)
+            );
+            assert_eq!(m.services[0].interval_ms, 300000);
+        }
+    }
+    #[test]
     fn mixed_failure_retry_and_recovery_keep_independent_timestamps_and_deadlines() {
         let start = Instant::now();
         let wall = SystemTime::UNIX_EPOCH + Duration::from_secs(1000);
