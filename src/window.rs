@@ -1209,16 +1209,22 @@ fn refresh_usage_texts(state: &mut AppState) {
         let now = SystemTime::now();
         let service = &state.monitor.services[id];
         if let Some(snapshot) = &service.data {
-            if snapshot.session.resets_at.is_some_and(|reset| reset <= now) {
+            if snapshot.window_expired(0, now) {
                 *session = "--".into();
             }
-            if snapshot.weekly.resets_at.is_some_and(|reset| reset <= now) {
+            if snapshot.window_expired(1, now) {
                 *weekly = "--".into();
             }
         }
         let stale = service.stale(now);
-        quota_refresh::mark_stale(session, stale);
-        quota_refresh::mark_stale(weekly, stale);
+        quota_refresh::mark_stale(
+            session,
+            stale || service.data.as_ref().is_some_and(|d| d.cached[0]),
+        );
+        quota_refresh::mark_stale(
+            weekly,
+            stale || service.data.as_ref().is_some_and(|d| d.cached[1]),
+        );
     }
 }
 

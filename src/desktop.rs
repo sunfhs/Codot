@@ -180,6 +180,11 @@ fn history(now: SystemTime) -> Option<UsageData> {
     }
     data.weekly.percentage = sample["u"]["sd"].as_f64().and_then(valid);
     data.weekly.percentage.or(data.session.percentage)?;
+    data.sampled = [
+        data.session.percentage.map(|_| at),
+        data.weekly.percentage.map(|_| at),
+    ];
+    data.cached = [true, true];
     Some(data)
 }
 fn reset(s: &str, now: SystemTime) -> Option<SystemTime> {
@@ -211,7 +216,8 @@ fn reset(s: &str, now: SystemTime) -> Option<SystemTime> {
     if d == 0 && !stamp.starts_with('周') && secs > 18000 {
         return None;
     }
-    now.checked_add(Duration::from_secs(secs as u64))
+    now.checked_sub(Duration::from_millis(t.wMilliseconds as u64))?
+        .checked_add(Duration::from_secs(secs as u64))
 }
 fn parse(id: usize, lines: &[String], now: SystemTime) -> Option<UsageData> {
     let mut data = UsageData {
@@ -229,6 +235,11 @@ fn parse(id: usize, lines: &[String], now: SystemTime) -> Option<UsageData> {
                     };
                     section.percentage = pct(v);
                     section.resets_at = i.checked_sub(1).and_then(|j| reset(&lines[j], now));
+                } else if let Some(rest) = s.strip_prefix("用量：5 小时限额：") {
+                    if let Some((v, date)) = rest.split_once("%、") {
+                        data.session.percentage = pct(v);
+                        data.session.resets_at = reset(date, now);
+                    }
                 } else if let Some(rest) = s.strip_prefix("用量：每周 · 所有模型：") {
                     if let Some((v, date)) = rest.split_once("%、") {
                         data.weekly.percentage = pct(v);
@@ -237,6 +248,10 @@ fn parse(id: usize, lines: &[String], now: SystemTime) -> Option<UsageData> {
                 }
             }
             data.session.percentage.or(data.weekly.percentage)?;
+            data.sampled = [
+                data.session.percentage.map(|_| now),
+                data.weekly.percentage.map(|_| now),
+            ];
         }
         2 => {
             let group = lines
@@ -344,7 +359,7 @@ pub fn read(id: usize) -> Option<UsageData> {
     static READ: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _serial = READ.lock().ok()?;
     let now = SystemTime::now();
-    let live = unsafe {
+    let mut live = unsafe {
         CoInitializeEx(None, COINIT_MULTITHREADED).ok().ok()?;
         let _guard = ComGuard;
         let mut value = None;
@@ -366,8 +381,14 @@ pub fn read(id: usize) -> Option<UsageData> {
         }
         value
     };
-    if id == 0 && live.is_none() {
-        return history(now);
+    if id == 0 && live.as_ref().is_none_or(|v| v.sampled.contains(&None)) {
+        if let Some(previous) = history(now) {
+            if let Some(current) = live.as_mut() {
+                current.merge_desktop(&previous, now);
+            } else {
+                return Some(previous);
+            }
+        }
     }
     live
 }

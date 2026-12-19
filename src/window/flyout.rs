@@ -933,7 +933,7 @@ impl Canvas {
             };
             if let Some(data) = &it.data {
                 let make = |window, section: &crate::models::UsageSection| {
-                    let expired = section.resets_at.is_some_and(|r| r <= now);
+                    let expired = data.window_expired(usize::from(window == Window::Week), now);
                     Some(Row {
                         window,
                         remaining: section
@@ -961,7 +961,7 @@ impl Canvas {
                     let reset = r
                         .reset_unix
                         .and_then(|t| UNIX_EPOCH.checked_add(Duration::from_secs(t)));
-                    let elapsed = reset.is_some_and(|d| d <= now);
+                    let elapsed = data.window_expired(usize::from(weekly), now);
                     expired |= elapsed;
                     let time = if weekly && !elapsed && data.weekly_label.is_some() {
                         data.weekly_label.clone().unwrap_or_default()
@@ -1037,6 +1037,23 @@ impl Canvas {
                             status.to_string()
                         };
                         label = format!("{} {:02}:{:02}", source, t.wHour, t.wMinute)
+                    }
+                }
+                if k == Claude {
+                    for (i, tag) in [(0, "5h"), (1, "7d")] {
+                        if data.cached[i] && !data.window_expired(i, now) {
+                            if let Some(t) =
+                                data.sampled[i].and_then(native_interop::system_time_to_local)
+                            {
+                                label = format!(
+                                    "{tag} {} {:02}:{:02}",
+                                    l.text("缓存", "cache", "記録"),
+                                    t.wHour,
+                                    t.wMinute
+                                );
+                                break;
+                            }
+                        }
                     }
                 }
                 if let Some(balance) = &data.balance {

@@ -251,17 +251,9 @@ impl Monitor {
                     .as_ref()
                     .filter(|old| old.observed_at.is_some() && data.observed_at.is_some())
                 {
-                    if data.observed_at < old.observed_at
-                        && old
-                            .observed_at
-                            .and_then(|t| wall.duration_since(t).ok())
-                            .is_some_and(|age| age.as_secs() < 18000)
-                    {
-                        data = old.clone();
-                    } else if (job.id >= 2
-                        || (data.session.percentage == old.session.percentage
-                            && old.session.resets_at.is_some()
-                            && data.session.resets_at == old.session.resets_at))
+                    if job.id == 0 {
+                        data.merge_desktop(old, wall);
+                    } else if job.id >= 2
                         && old.weekly.percentage == data.weekly.percentage
                         && old.weekly_label == data.weekly_label
                         && old.balance == data.balance
