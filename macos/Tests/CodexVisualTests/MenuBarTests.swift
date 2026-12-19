@@ -97,3 +97,150 @@ for name in [NSAppearance.Name.aqua, .darkAqua] {
 }
 precondition(labelBrightness[1] > labelBrightness[0] + 0.5, "The same image must adapt its text to light and dark appearances")
 print("Menu bar tests passed.")
+
+for (raw, used) in [(0.0, 0), (0.4, 1), (30, 30), (99.6, 99), (100, 100)] {
+    let window = QuotaWindow(usedPercent: raw, windowMinutes: 300, resetAfterSeconds: nil, resetAt: nil)
+    var settings = PanelSettings()
+    precondition(settings.percent(window) == "\(100 - used)%")
+    settings.used = true
+    precondition(settings.percent(window) == "\(used)%")
+    precondition(settings.percent(nil) == "—" && settings.percent(expired) == "—")
+}
+let buckets: [String: Any] = ["result": ["rateLimitsByLimitId": [
+    "codex": ["primary": ["usedPercent": 0.4, "windowDurationMins": 300],
+              "secondary": ["usedPercent": 10, "windowDurationMins": 1440]],
+    "model": ["primary": ["usedPercent": 80, "windowDurationMins": 10080]]]]]
+let multi = CodexAppServerExchange.decodeSnapshot(from: buckets)!
+precondition(multi.event.fiveHourQuota?.usedPercent == 0.4 && multi.event.fiveHourQuota?.resetDate == nil)
+precondition(multi.event.rateLimits.weekly == nil && multi.additional["model · 7d"]?.remainingPercent == 20)
+let claude = ClaudeProvider.parse([
+    "five_hour": ["utilization": 100], "seven_day": ["utilization": 71],
+    "seven_day_opus": ["utilization": 40],
+    "limits": [["kind": "session", "group": "weekly", "percent": 88],
+               ["kind": "session", "percent": 0.4],
+               ["kind": "weekly_all", "percent": 68, "resets_at": "2099-01-01T00:00:00.123Z"]]
+])!
+precondition(claude.event.fiveHourQuota?.usedPercent == 0.4)
+precondition(claude.event.rateLimits.weekly?.resetDate != nil && claude.event.rateLimits.weekly?.remainingPercent == 32)
+precondition(claude.additional["opus · 7d"]?.remainingPercent == 60)
+precondition(ClaudeProvider.parse(["seven_day": ["utilization": true]]) == nil)
+precondition(ClaudeProvider.parse(["limits": [["kind": "weekly_all", "percent": 101]]]) == nil)
+let weekOnly = ClaudeProvider.parse(["seven_day": ["utilization": 0]])!
+precondition(weekOnly.event.fiveHourQuota == nil && weekOnly.event.rateLimits.weekly?.remainingPercent == 100)
+let now = Date(timeIntervalSince1970: 0)
+precondition(ClaudeProvider.delay("0") == 300 && ClaudeProvider.delay("72") == 72)
+precondition(ClaudeProvider.delay("Thu, 01 Jan 1970 00:01:00 GMT", now: now) == 60)
+var renewalTest = Renewal()
+for delay in [300, 900, 3600, 3600] {
+    renewalTest.record(advanced: false, now: now)
+    precondition(renewalTest.retry.timeIntervalSince(now) == Double(delay))
+}
+renewalTest.record(advanced: true, now: now)
+precondition(renewalTest.failures == 0)
+var poll = PollState()
+let ticket = poll.begin(at: now, manual: false)!
+precondition(poll.begin(at: now, manual: true) == nil)
+poll.invalidate()
+poll.finish(.success(multi), ticket: ticket, at: now, interval: 15)
+precondition(poll.snapshot == nil)
+let current = poll.begin(at: now, manual: true)!
+poll.finish(.failure(.limited(500)), ticket: current, at: now, interval: 300)
+precondition(poll.begin(at: now.addingTimeInterval(499), manual: true) == nil)
+precondition(poll.begin(at: now.addingTimeInterval(500), manual: true) != nil)
+poll.finish(.success(multi), ticket: current, at: Date(), interval: 15)
+poll.finish(.failure(.unavailable), ticket: current, at: Date(), interval: 15)
+precondition(poll.snapshot?.isHistorical == true)
+poll.finish(.failure(.login), ticket: current, at: Date(), interval: 15)
+precondition(poll.snapshot == nil)
+let suite = "codot.test." + UUID().uuidString
+let testDefaults = UserDefaults(suiteName: suite)!
+var panel = PanelSettings()
+panel.enabled.insert(.claude)
+panel.pinned = .claude
+panel.move(.claude, to: 0)
+panel.rename(.gpt, to: "  Work  ")
+panel.scale = 65
+panel.used = true
+panel.save(testDefaults)
+precondition(PanelSettings.load(testDefaults) == panel && panel.name(.gpt) == "Work")
+panel.rename(.gpt, to: " ")
+precondition(panel.name(.gpt) == "GPT" && panel.order.first == .claude && panel.pinned == .claude)
+testDefaults.set(Data([0]), forKey: PanelSettings.key)
+precondition(PanelSettings.load(testDefaults) == PanelSettings())
+testDefaults.removePersistentDomain(forName: suite)
+for scale in stride(from: 50, through: 100, by: 5) {
+    for single in [true, false] {
+        let sample = QuotaStatusImage.make(fiveHour: 100, weekly: 0, fiveHourReset: reset, weeklyReset: reset,
+                                           used: true, scale: CGFloat(scale) / 100, dark: true, weeklyOnly: single)
+        precondition(sample.size.height == 22 && sample.tiffRepresentation != nil)
+    }
+}
+print("Provider, settings, renewal, scaling and scheduling tests passed.")
+
+actor FixtureReader: UsageProvider {
+    let result: Result<QuotaSnapshot, ServiceError>
+    private(set) var calls = 0
+    init(_ result: Result<QuotaSnapshot, ServiceError>) { self.result = result }
+    func read(manual: Bool, authorize: Bool) async throws -> QuotaSnapshot {
+        calls += 1
+        try await Task.sleep(for: .milliseconds(50))
+        return try result.get()
+    }
+}
+
+extension AppDelegate {
+    func testPanel() {
+        let original = UserDefaults.standard.data(forKey: PanelSettings.key)
+        defer { UserDefaults.standard.set(original, forKey: PanelSettings.key) }
+        settings = PanelSettings()
+        settings.enabled = [.gpt, .claude, .anti]
+        states[.anti] = PollState()
+        let gpt = FixtureReader(.success(multi))
+        let failed = FixtureReader(.failure(.login))
+        let weekly = FixtureReader(.success(weekOnly))
+        providers = [.gpt: gpt, .claude: failed, .anti: weekly]
+        applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        timer?.invalidate()
+        refresh(self)
+        let deadline = Date().addingTimeInterval(3)
+        while states.values.contains(where: { $0.busy }) && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        }
+        precondition(states[.gpt]?.snapshot != nil && states[.claude]?.failure != nil && states[.anti]?.snapshot != nil)
+        let width = statusItem.length
+        let buttons = overviewView.subviews.compactMap { $0 as? ActionButton }
+        buttons[1].performClick(nil)
+        precondition(settings.pinned == .claude && statusItem.length == width && statusItem.button!.toolTip!.contains("—"))
+        overviewView.change?(.claude, 0)
+        precondition(settings.order.first == .claude && settings.pinned == .claude)
+        appearanceItem.submenu!.performActionForItem(at: 1)
+        precondition(settings.used)
+        appearanceItem.submenu!.items.last!.submenu!.performActionForItem(at: 0)
+        precondition(settings.scale == 50)
+        for mode in [LanguageMode.chinese, .japanese, .english] {
+            setLanguageMode(mode)
+            precondition(overviewView.frame.height > 200)
+        }
+        setLanguageMode(savedLanguage)
+        for _ in 0..<10 {
+            showControlWindow()
+            precondition(controlWindow?.isVisible == true)
+            controlWindow?.close()
+        }
+        for reader in [gpt, failed, weekly] {
+            let checked = DispatchSemaphore(value: 0)
+            Task.detached {
+                let count = await reader.calls
+                precondition(count == 1)
+                checked.signal()
+            }
+            precondition(checked.wait(timeout: .now() + 2) == .success)
+        }
+        NSStatusBar.system.removeStatusItem(statusItem)
+        print("Native panel interactions and three concurrent fixtures passed.")
+    }
+}
+if CommandLine.arguments.contains("--panel") {
+    _ = NSApplication.shared
+    AppDelegate().testPanel()
+}

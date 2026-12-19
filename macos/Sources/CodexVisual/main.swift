@@ -370,6 +370,7 @@ enum AppStrings {
 }
 
 enum SnapshotSource: String, Sendable {
+    case claude
     case codexAccount
     case codexSessions
     case codexLogs
@@ -378,6 +379,7 @@ enum SnapshotSource: String, Sendable {
 
     var title: String {
         switch self {
+        case .claude: return "Claude Code"
         case .codexAccount:
             return AppStrings.codexAccount
         case .codexSessions:
@@ -438,10 +440,10 @@ struct RateLimits: Codable, Sendable {
 }
 
 struct QuotaWindow: Codable, Sendable {
-    let usedPercent: Int
+    let usedPercent: Double
     let windowMinutes: Int
     let resetAfterSeconds: Int?
-    let resetAt: TimeInterval
+    let resetAt: TimeInterval?
 
     enum CodingKeys: String, CodingKey {
         case usedPercent = "used_percent"
@@ -450,17 +452,24 @@ struct QuotaWindow: Codable, Sendable {
         case resetAt = "reset_at"
     }
 
-    var remainingPercent: Int {
-        min(100, max(0, 100 - effectiveUsedPercent))
-    }
+    var remainingPercent: Int { 100 - effectiveUsedPercent }
 
     var effectiveUsedPercent: Int {
-        usedPercent
+        if usedPercent <= 0 { return 0 }
+        if usedPercent >= 100 { return 100 }
+        return min(99, max(1, Int(usedPercent.rounded())))
     }
 
-    var resetDate: Date {
-        Date(timeIntervalSince1970: resetAt)
+    var resetDate: Date? { resetAt.map(Date.init(timeIntervalSince1970:)) }
+    var current: Bool { resetDate.map { $0 > Date() } ?? true }
+    var period: String {
+        switch windowMinutes {
+        case 300: return "5h"
+        case 10080: return "7d"
+        default: return "\(windowMinutes) min"
+        }
     }
+
 }
 
 struct QuotaSnapshot: Sendable {
@@ -468,11 +477,13 @@ struct QuotaSnapshot: Sendable {
     let logDate: Date
     let readDate: Date
     let source: SnapshotSource
+    var additional: [String: QuotaWindow] = [:]
+    var grantMarker: Int?
 
-    var isHistorical: Bool { source != .codexAccount }
+    var isHistorical: Bool { source != .codexAccount && source != .claude }
 
     var historicalCopy: QuotaSnapshot {
-        QuotaSnapshot(event: event, logDate: logDate, readDate: readDate, source: .localCache)
+        QuotaSnapshot(event: event, logDate: logDate, readDate: readDate, source: .localCache, additional: additional)
     }
 }
 
@@ -502,7 +513,7 @@ enum QuotaReadError: Error, LocalizedError, Sendable {
     }
 }
 
-private final class CodexAppServerExchange: @unchecked Sendable {
+final class CodexAppServerExchange: @unchecked Sendable {
     private let process = Process()
     private let input = Pipe()
     private let output = Pipe()
@@ -512,6 +523,11 @@ private final class CodexAppServerExchange: @unchecked Sendable {
     private var snapshot: QuotaSnapshot?
     private var isFinished = false
     private var didInitialize = false
+    private var errorResult: ServiceError?
+    private(set) var failure: ServiceError? {
+        get { lock.withLock { errorResult } }
+        set { lock.withLock { errorResult = newValue } }
+    }
 
     init(executableURL: URL) {
         process.executableURL = executableURL
@@ -598,6 +614,17 @@ private final class CodexAppServerExchange: @unchecked Sendable {
         }
 
         guard identifier == 2 else { return }
+        if let error = object["error"] as? [String: Any] {
+            let message = error["message"] as? String ?? ""
+            if message.contains("429") {
+                let detail = error["data"] as? [String: Any]
+                let retry = detail?["retryAfter"] ?? detail?["retry_after"]
+                failure = .limited(ClaudeProvider.delay(retry.map { String(describing: $0) }))
+            }
+            else if message.contains("401") || message.contains("403") || message.localizedCaseInsensitiveContains("login") {
+                failure = .login
+            } else { failure = .unavailable }
+        }
         finish(snapshot: Self.decodeSnapshot(from: object))
     }
 
@@ -637,24 +664,32 @@ private final class CodexAppServerExchange: @unchecked Sendable {
             )
         )
         let now = Date()
-        return QuotaSnapshot(event: event, logDate: now, readDate: now, source: .codexAccount)
+        var snapshot = QuotaSnapshot(event: event, logDate: now, readDate: now, source: .codexAccount)
+        if let buckets = result["rateLimitsByLimitId"] as? [String: [String: Any]] {
+            for (name, bucket) in buckets where name != "codex" {
+                for window in [decodeWindow(bucket["primary"]), decodeWindow(bucket["secondary"])].compactMap({ $0 }) {
+                    snapshot.additional["\(bucket["limitName"] as? String ?? name) · \(window.period)"] = window
+                }
+            }
+        }
+        return snapshot
     }
 
     private static func decodeWindow(_ value: Any?) -> QuotaWindow? {
         guard let object = value as? [String: Any],
               let usedNumber = object["usedPercent"] as? NSNumber,
-              let resetNumber = object["resetsAt"] as? NSNumber,
+              CFGetTypeID(usedNumber) != CFBooleanGetTypeID(), (0...100).contains(usedNumber.doubleValue),
               let durationNumber = object["windowDurationMins"] as? NSNumber,
               durationNumber.intValue > 0 else {
             return nil
         }
 
-        let resetAt = resetNumber.doubleValue
+        let resetAt = (object["resetsAt"] as? NSNumber)?.doubleValue
         let windowMinutes = durationNumber.intValue
         return QuotaWindow(
-            usedPercent: min(100, max(0, Int(ceil(usedNumber.doubleValue)))),
+            usedPercent: usedNumber.doubleValue,
             windowMinutes: windowMinutes,
-            resetAfterSeconds: max(0, Int(resetAt - Date().timeIntervalSince1970)),
+            resetAfterSeconds: nil,
             resetAt: resetAt
         )
     }
@@ -665,7 +700,7 @@ private final class CodexAppServerExchange: @unchecked Sendable {
             return
         }
         data.append(0x0A)
-        input.fileHandleForWriting.write(data)
+        try? input.fileHandleForWriting.write(contentsOf: data)
     }
 
     private func finish(snapshot: QuotaSnapshot?) {
@@ -725,7 +760,40 @@ final class QuotaReader: @unchecked Sendable {
         }
     }
 
+    private var authDate: Date?
+    static var authModified: Date? {
+        let home = ProcessInfo.processInfo.environment["CODEX_HOME"] ?? NSHomeDirectory() + "/.codex"
+        return (try? FileManager.default.attributesOfItem(atPath: home + "/auth.json"))?[.modificationDate] as? Date
+    }
+
     func readLatest(allowCache: Bool = true) throws -> QuotaSnapshot {
+        let env = ProcessInfo.processInfo.environment
+        let isolated = env["CODEX_VISUAL_ACCOUNT_RESPONSE_FILE"] != nil || env["CODEX_VISUAL_DISABLE_APP_SERVER"] == "1"
+        let stamp = isolated ? Date.distantPast : Self.authModified
+        if stamp != authDate || stamp == nil {
+            latestAccountSnapshot = nil
+            lastAccountAttempt = nil
+            authDate = stamp
+        }
+        let result: QuotaSnapshot
+        do { result = try readCurrent(allowCache: allowCache) }
+        catch ServiceError.login {
+            latestAccountSnapshot = nil
+            if !isolated { try? FileManager.default.removeItem(at: cacheURL) }
+            throw ServiceError.login
+        }
+        if !isolated {
+            guard stamp == Self.authModified else { throw ServiceError.login }
+            if result.isHistorical {
+                guard let stamp, result.logDate >= stamp,
+                      (0...accountCacheMaxAge).contains(-result.logDate.timeIntervalSinceNow) else { throw ServiceError.login }
+            }
+        }
+        if !result.isHistorical { saveCache(snapshot: result) }
+        return result
+    }
+
+    private func readCurrent(allowCache: Bool) throws -> QuotaSnapshot {
         let accountReadingDisabled = ProcessInfo.processInfo.environment["CODEX_VISUAL_DISABLE_APP_SERVER"] == "1"
         let forceAccountRefresh = !allowCache
         let shouldRefreshAccount = forceAccountRefresh
@@ -734,9 +802,8 @@ final class QuotaReader: @unchecked Sendable {
 
         if !accountReadingDisabled, shouldRefreshAccount {
             lastAccountAttempt = Date()
-            if let accountSnapshot = readFromCodexAccount() {
+            if let accountSnapshot = try readFromCodexAccount() {
                 latestAccountSnapshot = accountSnapshot
-                saveCache(snapshot: accountSnapshot)
                 return accountSnapshot
             }
             if let latestAccountSnapshot,
@@ -781,7 +848,6 @@ final class QuotaReader: @unchecked Sendable {
         }
 
         if let latestSnapshot = liveSnapshots.max(by: { $0.logDate < $1.logDate }) {
-            saveCache(snapshot: latestSnapshot)
             return latestSnapshot
         }
 
@@ -800,15 +866,15 @@ final class QuotaReader: @unchecked Sendable {
         throw QuotaReadError.missingEvent
     }
 
-    private func readFromCodexAccount() -> QuotaSnapshot? {
+    private func readFromCodexAccount() throws -> QuotaSnapshot? {
         let environment = ProcessInfo.processInfo.environment
         if environment["CODEX_VISUAL_DISABLE_APP_SERVER"] == "1" {
             return nil
         }
 
-        if let fixturePath = environment["CODEX_VISUAL_ACCOUNT_RESPONSE_FILE"],
-           let data = try? Data(contentsOf: URL(fileURLWithPath: fixturePath)),
-           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+        if let fixturePath = environment["CODEX_VISUAL_ACCOUNT_RESPONSE_FILE"] {
+            guard let data = try? Data(contentsOf: URL(fileURLWithPath: fixturePath)),
+           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw ServiceError.unavailable }
             return CodexAppServerExchange.decodeSnapshot(from: object)
         }
 
@@ -835,6 +901,10 @@ final class QuotaReader: @unchecked Sendable {
         }) {
             let exchange = CodexAppServerExchange(executableURL: URL(fileURLWithPath: executable))
             if let snapshot = exchange.run() { return snapshot }
+            if let failure = exchange.failure {
+                latestAccountSnapshot = nil
+                throw failure
+            }
         }
         return nil
     }
@@ -1012,7 +1082,7 @@ final class QuotaReader: @unchecked Sendable {
         guard let window else {
             return nil
         }
-        let usedPercent = min(100, max(0, Int(ceil(window.usedPercent))))
+        let usedPercent = min(100, max(0, window.usedPercent))
 
         return QuotaWindow(
             usedPercent: usedPercent,
@@ -1626,237 +1696,22 @@ final class QuotaProgressView: NSView {
     }
 }
 
-final class QuotaWindowView: NSView {
-    private let nameLabel = NSTextField(labelWithString: "")
-    private let percentValueLabel = NSTextField(labelWithString: "")
-    private let percentSymbolLabel = NSTextField(labelWithString: "%")
-    private let usedLabel = NSTextField(labelWithString: "")
-    private let resetLabel = NSTextField(labelWithString: "")
-    private let progress = QuotaProgressView()
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        configure()
-    }
-
-    required init?(coder: NSCoder) {
-        super.init(coder: coder)
-        configure()
-    }
-
-    override var intrinsicContentSize: NSSize {
-        NSSize(width: NSView.noIntrinsicMetric, height: 72)
-    }
-
-    private func configure() {
-        wantsLayer = true
-        layer?.cornerRadius = 8
-        layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.10).cgColor
-
-        nameLabel.font = .systemFont(ofSize: 14, weight: .semibold)
-        nameLabel.textColor = .labelColor
-
-        percentValueLabel.font = .monospacedDigitSystemFont(ofSize: 25, weight: .bold)
-        percentValueLabel.textColor = .labelColor
-        percentValueLabel.alignment = .right
-        percentValueLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-        percentSymbolLabel.font = .monospacedDigitSystemFont(ofSize: 16, weight: .bold)
-        percentSymbolLabel.textColor = .labelColor
-        percentSymbolLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-        usedLabel.font = .systemFont(ofSize: 11, weight: .medium)
-        usedLabel.textColor = .secondaryLabelColor
-        usedLabel.lineBreakMode = .byTruncatingTail
-        usedLabel.setContentCompressionResistancePriority(.required, for: .vertical)
-
-        resetLabel.font = .systemFont(ofSize: 11, weight: .semibold)
-        resetLabel.textColor = .secondaryLabelColor
-        resetLabel.alignment = .right
-        resetLabel.lineBreakMode = .byTruncatingTail
-        resetLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-        let percentStack = NSStackView(views: [percentValueLabel, percentSymbolLabel])
-        percentStack.orientation = .horizontal
-        percentStack.alignment = .firstBaseline
-        percentStack.spacing = 3
-
-        percentStack.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-        let topStack = NSStackView(views: [nameLabel, NSView(), percentStack])
-        topStack.orientation = .horizontal
-        topStack.alignment = .centerY
-        topStack.spacing = 6
-
-        let detailStack = NSStackView(views: [usedLabel, NSView(), resetLabel])
-        detailStack.orientation = .horizontal
-        detailStack.alignment = .centerY
-        detailStack.spacing = 8
-
-        let stack = NSStackView(views: [topStack, progress, detailStack])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 5
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 9),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -9),
-            progress.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            progress.heightAnchor.constraint(equalToConstant: 5),
-            detailStack.widthAnchor.constraint(equalTo: stack.widthAnchor)
-        ])
-    }
-
-    func update(name: String, remaining: Int, used: Int, resetText: String) {
-        nameLabel.stringValue = name
-        percentValueLabel.stringValue = "\(remaining)"
-        usedLabel.stringValue = AppStrings.usedCompact(used)
-        resetLabel.stringValue = AppStrings.resetCompact(resetText)
-        progress.update(remaining: remaining, color: QuotaColor.fill(for: remaining))
-        layer?.backgroundColor = QuotaColor.background(for: remaining).cgColor
-    }
-}
-
-final class QuotaOverviewView: NSView {
-    private let titleLabel = NSTextField(labelWithString: "")
-    private let planLabel = NSTextField(labelWithString: "")
-    private let fiveHourView = QuotaWindowView()
-    private let weeklyView = QuotaWindowView()
-    private let sourceLabel = NSTextField(labelWithString: "")
-    private var showsFiveHourQuota = false
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        configure()
-    }
-
-    required init?(coder: NSCoder) {
-        super.init(coder: coder)
-        configure()
-    }
-
-    override var intrinsicContentSize: NSSize {
-        NSSize(width: 420, height: showsFiveHourQuota ? 230 : 150)
-    }
-
-    private func configure() {
-        frame.size = intrinsicContentSize
-
-        titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
-        titleLabel.textColor = .labelColor
-
-        planLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
-        planLabel.textColor = .secondaryLabelColor
-        planLabel.alignment = .right
-
-        sourceLabel.font = .systemFont(ofSize: 10.5, weight: .regular)
-        sourceLabel.textColor = .secondaryLabelColor
-        sourceLabel.lineBreakMode = .byTruncatingTail
-        sourceLabel.setContentCompressionResistancePriority(.required, for: .vertical)
-
-        let header = NSStackView(views: [titleLabel, NSView(), planLabel])
-        header.orientation = .horizontal
-        header.alignment = .centerY
-        header.spacing = 10
-
-        fiveHourView.isHidden = true
-
-        let stack = NSStackView(views: [header, fiveHourView, weeklyView, sourceLabel])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 10
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 10),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
-            header.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            fiveHourView.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            weeklyView.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            fiveHourView.heightAnchor.constraint(equalToConstant: 72),
-            weeklyView.heightAnchor.constraint(equalToConstant: 72),
-            sourceLabel.widthAnchor.constraint(equalTo: stack.widthAnchor)
-        ])
-    }
-
-    func update(snapshot: QuotaSnapshot, plan: String, timeFormatter: DateFormatter, shortTimeFormatter: DateFormatter) {
-        guard let weekly = snapshot.event.rateLimits.weekly else {
-            return
-        }
-
-        let fiveHour = snapshot.event.fiveHourQuota
-        showsFiveHourQuota = fiveHour != nil
-        fiveHourView.isHidden = fiveHour == nil
-        invalidateIntrinsicContentSize()
-        frame.size = intrinsicContentSize
-
-        titleLabel.stringValue = AppStrings.quotaOverview
-        planLabel.stringValue = AppStrings.plan(plan)
-        if let fiveHour {
-            fiveHourView.update(
-                name: AppStrings.fiveHourQuota,
-                remaining: fiveHour.remainingPercent,
-                used: fiveHour.effectiveUsedPercent,
-                resetText: resetText(for: fiveHour.resetDate, timeFormatter: timeFormatter)
-            )
-        }
-        weeklyView.update(
-            name: AppStrings.weeklyQuota,
-            remaining: weekly.remainingPercent,
-            used: weekly.effectiveUsedPercent,
-            resetText: resetText(for: weekly.resetDate, timeFormatter: timeFormatter)
-        )
-        sourceLabel.stringValue = AppStrings.sourceCompact(
-            source: snapshot.isHistorical ? AppStrings.historicalData : snapshot.source.title,
-            readTime: timeFormatter.string(from: snapshot.logDate)
-        )
-    }
-
-    private func resetText(for date: Date, timeFormatter: DateFormatter) -> String {
-        let seconds = date.timeIntervalSinceNow
-        if seconds > 0, seconds < 3600 {
-            let rounded = max(0, Int(ceil(seconds)))
-            return String(format: "%02d:%02d", rounded / 60, rounded % 60)
-        }
-
-        if seconds <= 0 {
-            return AppStrings.resetPending
-        }
-
-        let hourMinuteFormatter = DateFormatter()
-        hourMinuteFormatter.locale = timeFormatter.locale
-        hourMinuteFormatter.dateFormat = "HH:mm"
-
-        let dateTimeFormatter = DateFormatter()
-        dateTimeFormatter.locale = timeFormatter.locale
-        dateTimeFormatter.dateFormat = AppStrings.dateFormat
-
-        if Calendar.current.isDateInToday(date) {
-            return AppStrings.text("今天 \(dateTimeFormatter.string(from: date))", "Today \(hourMinuteFormatter.string(from: date))", "今日 \(hourMinuteFormatter.string(from: date))")
-        }
-
-        if Calendar.current.isDateInTomorrow(date) {
-            return AppStrings.text("明天 \(dateTimeFormatter.string(from: date))", "Tomorrow \(dateTimeFormatter.string(from: date))", "明日 \(dateTimeFormatter.string(from: date))")
-        }
-
-        return timeFormatter.string(from: date)
-    }
-}
-
 enum QuotaStatusImage {
     static let size = NSSize(width: 166, height: 22)
 
-    static func make(fiveHour: Int?, weekly: Int?, fiveHourReset: Date?, weeklyReset: Date?) -> NSImage {
-        let image = NSImage(size: size, flipped: false) { _ in
-            drawRow(label: "5h", remaining: fiveHour, resetText: resetText(for: fiveHourReset, weekly: false), y: 11)
-            drawRow(label: "7d", remaining: weekly, resetText: resetText(for: weeklyReset, weekly: true), y: 0)
+    static func make(fiveHour: Int?, weekly: Int?, fiveHourReset: Date?, weeklyReset: Date?,
+                     used: Bool = false, scale: CGFloat = 1, dark: Bool = false, weeklyOnly: Bool = false) -> NSImage {
+        let image = NSImage(size: NSSize(width: size.width * scale, height: size.height), flipped: false) { _ in
+            if dark {
+                NSColor.black.withAlphaComponent(0.88).setFill()
+                NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: size.width * scale, height: 22), xRadius: 5, yRadius: 5).fill()
+            }
+            if !weeklyOnly {
+                drawRow(label: "5h", remaining: fiveHour, resetText: resetText(for: fiveHourReset, weekly: false),
+                        y: 11, used: used, scale: scale, dark: dark)
+            }
+            drawRow(label: "7d", remaining: weekly, resetText: resetText(for: weeklyReset, weekly: true),
+                    y: weeklyOnly ? 5.5 : 0, used: used, scale: scale, dark: dark)
             return true
         }
         image.cacheMode = .never
@@ -1874,57 +1729,58 @@ enum QuotaStatusImage {
     }
 
     static func currentWindow(_ window: QuotaWindow?, snapshot: QuotaSnapshot?) -> QuotaWindow? {
-        guard let snapshot, !snapshot.isHistorical, let window, window.resetDate > Date() else { return nil }
+        guard let snapshot, !snapshot.isHistorical, let window, window.current else { return nil }
         return window
     }
 
-    private static func drawRow(label: String, remaining: Int?, resetText: String, y: CGFloat) {
+    private static func drawRow(label: String, remaining: Int?, resetText: String, y: CGFloat, used: Bool, scale: CGFloat, dark: Bool) {
+        let amount = remaining.map { used ? 100 - $0 : $0 }
+        let width = size.width * scale
+        let font = 5 + 4 * scale
         let value = remaining ?? 0
         let labelAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .semibold),
-            .foregroundColor: MenuBarTextGroup.label.currentColor.resolved(for: value)
+            .font: NSFont.monospacedDigitSystemFont(ofSize: font, weight: .semibold),
+            .foregroundColor: dark ? NSColor.white : MenuBarTextGroup.label.currentColor.resolved(for: value)
         ]
         let percentAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .semibold),
-            .foregroundColor: MenuBarTextGroup.percent.currentColor.resolved(for: value)
+            .font: NSFont.monospacedDigitSystemFont(ofSize: font, weight: .semibold),
+            .foregroundColor: dark ? NSColor.white : MenuBarTextGroup.percent.currentColor.resolved(for: value)
         ]
         let resetAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .medium),
-            .foregroundColor: MenuBarTextGroup.reset.currentColor.resolved(for: value)
+            .font: NSFont.monospacedDigitSystemFont(ofSize: font, weight: .medium),
+            .foregroundColor: dark ? NSColor.white : MenuBarTextGroup.reset.currentColor.resolved(for: value)
         ]
 
         (label as NSString).draw(at: NSPoint(x: 3, y: y), withAttributes: labelAttributes)
-        let barRect = NSRect(x: 24, y: y + 3.5, width: 55, height: 4)
-        NSColor.labelColor.withAlphaComponent(0.20).setFill()
+        let barRect = NSRect(x: 4 + 2 * font, y: y + 3.5, width: width - 9 * font - 9, height: 4)
+        (dark ? NSColor.white : NSColor.labelColor).withAlphaComponent(0.20).setFill()
         NSBezierPath(roundedRect: barRect, xRadius: 2, yRadius: 2).fill()
         let fillRect = NSRect(x: barRect.minX, y: barRect.minY,
-                              width: barRect.width * CGFloat(min(100, max(0, value))) / 100, height: barRect.height)
+                              width: barRect.width * CGFloat(amount ?? 0) / 100, height: barRect.height)
         MenuBarTextGroup.bar.currentColor.resolvedForBar(for: value).setFill()
         NSBezierPath(roundedRect: fillRect, xRadius: 2, yRadius: 2).fill()
 
-        let percent = remaining.map { "\($0)%" } ?? "--"
-        (percent as NSString).draw(at: NSPoint(x: 86, y: y), withAttributes: percentAttributes)
-        (resetText as NSString).draw(at: NSPoint(x: 122, y: y), withAttributes: resetAttributes)
+        let percent = amount.map { "\($0)%" } ?? "—"
+        (percent as NSString).draw(at: NSPoint(x: width - 7 * font - 1, y: y), withAttributes: percentAttributes)
+        ((resetText == "--" ? "—" : resetText) as NSString).draw(at: NSPoint(x: width - 3.45 * font, y: y), withAttributes: resetAttributes)
     }
-}
-
-private enum QuotaRefreshResult: Sendable {
-    case success(QuotaSnapshot)
-    case failure(String)
 }
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private let reader = QuotaReader()
+    var providers: [Service: any UsageProvider] = [.gpt: QuotaReader(), .claude: ClaudeProvider()]
+    var settings = PanelSettings.load()
+    var states: [Service: PollState] = [.gpt: PollState(), .claude: PollState()]
+    private var renewal = Renewal()
+    private var checking = false
+    private var grantMarker: Int?
+    private var stamp = QuotaReader.authModified
+    private let servicesItem = NSMenuItem()
+    private let appearanceItem = NSMenuItem()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
     private let overviewItem = NSMenuItem()
     private let overviewView = QuotaOverviewView()
-    private let orderItem = NSMenuItem()
-    private let planItem = NSMenuItem()
-    private let logTimeItem = NSMenuItem()
-    private let readTimeItem = NSMenuItem()
-    private let errorItem = NSMenuItem()
     private let languageItem = NSMenuItem()
     private let languageMenu = NSMenu()
     private let systemLanguageItem = NSMenuItem()
@@ -1952,19 +1808,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let uninstallItem = NSMenuItem()
     private let quitItem = NSMenuItem()
     private var timer: Timer?
-    private var isRefreshing = false
-    private var latestSnapshot: QuotaSnapshot?
     private var controlWindow: NSWindow?
     private let windowOverviewView = QuotaOverviewView()
-    private let windowErrorLabel = NSTextField(wrappingLabelWithString: AppStrings.noQuotaYet)
     private let windowRefreshButton = NSButton()
     private let windowUpdateButton = NSButton()
     private let windowUninstallButton = NSButton()
     private let windowQuitButton = NSButton()
-
-    private var quotaDetailItems: [NSMenuItem] {
-        [overviewItem]
-    }
 
     private lazy var timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -1973,17 +1822,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return formatter
     }()
 
-    private lazy var shortTimeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = AppStrings.dateLocale
-        formatter.dateFormat = AppStrings.shortTimeFormat
-        return formatter
-    }()
-
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         configureMenu()
+        for view in [overviewView, windowOverviewView] {
+            view.change = { [weak self] service, index in
+                guard let self else { return }
+                if let index { self.settings.move(service, to: index) }
+                else { self.settings.pinned = service }
+                self.render()
+            }
+            view.options = { [weak self] service in self?.serviceMenu(service) ?? NSMenu() }
+        }
+        render()
         refresh(nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(wake), name: NSWorkspace.didWakeNotification, object: nil)
+        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tick() }
+        }
+        if let timer { RunLoop.main.add(timer, forMode: .common) }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -2001,14 +1858,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         configureStatusButton()
         statusItem.menu = menu
         overviewItem.view = overviewView
-        overviewItem.isHidden = true
         menu.addItem(overviewItem)
-
-        errorItem.isHidden = true
-        errorItem.isEnabled = false
-        errorItem.title = " "
-        menu.addItem(errorItem)
-
+        menu.addItem(servicesItem)
+        menu.addItem(appearanceItem)
         menu.addItem(.separator())
         configureLanguageMenu()
         menu.addItem(languageItem)
@@ -2145,21 +1997,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func updateDateFormatters() {
         timeFormatter.locale = AppStrings.dateLocale
         timeFormatter.dateFormat = AppStrings.dateFormat
-        shortTimeFormatter.locale = AppStrings.dateLocale
-        shortTimeFormatter.dateFormat = AppStrings.shortTimeFormat
     }
 
     private func updateStaticMenuText() {
         updateDateFormatters()
-        statusItem.button?.toolTip = latestSnapshot.flatMap { snapshot in
-            snapshot.event.rateLimits.weekly.map { weekly in
-                AppStrings.quotaToolTip(
-                    fiveHour: snapshot.event.fiveHourQuota?.remainingPercent,
-                    weekly: weekly.remainingPercent
-                )
-            }
-        } ?? AppStrings.statusToolTip
-        orderItem.title = AppStrings.displayOrder
         languageItem.title = AppStrings.language
         systemLanguageItem.title = AppStrings.languageSystem
         englishLanguageItem.title = AppStrings.languageEnglish
@@ -2194,7 +2035,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         windowUpdateButton.title = AppStrings.checkForUpdates
         windowUninstallButton.title = AppStrings.uninstall
         windowQuitButton.title = AppStrings.quit
-        windowErrorLabel.stringValue = AppStrings.noQuotaYet
         controlWindow?.title = AppStrings.controlWindowTitle
     }
 
@@ -2318,84 +2158,172 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return image
     }
 
+    private func interval(_ service: Service) -> TimeInterval {
+        max(service == .claude ? 300 : 5, RefreshMode.current.baseInterval ?? 300)
+    }
+
     @objc private func refresh(_ sender: Any?) {
-        guard !isRefreshing else { return }
-        isRefreshing = true
-        refreshItem.isEnabled = false
-        windowRefreshButton.isEnabled = false
-        let allowCache = sender == nil
+        for service in settings.enabled { request(service, manual: sender != nil) }
+    }
 
-        Task { @MainActor [weak self, reader] in
-            let result = await Task.detached(priority: .utility) {
-                do {
-                    return QuotaRefreshResult.success(try reader.readLatest(allowCache: allowCache))
-                } catch {
-                    return QuotaRefreshResult.failure(error.localizedDescription)
-                }
+    @objc private func wake() {
+        tick()
+        if RefreshMode.current != .manual { request(.gpt, manual: true) }
+    }
+
+    func request(_ service: Service, manual: Bool = false, authorize: Bool = false) {
+        let started = Date()
+        guard settings.enabled.contains(service), let provider = providers[service],
+              let ticket = states[service]?.begin(at: started, manual: manual) else { return }
+        Task { [weak self] in
+            let result = await Task.detached(priority: .utility) { () -> Result<QuotaSnapshot, ServiceError> in
+                do { return .success(try await provider.read(manual: manual, authorize: authorize)) }
+                catch { return .failure(error as? ServiceError ?? .unavailable) }
             }.value
-            self?.finishRefresh(result)
-        }
-    }
-
-    private func finishRefresh(_ result: QuotaRefreshResult) {
-        isRefreshing = false
-        refreshItem.isEnabled = true
-        windowRefreshButton.isEnabled = true
-
-        switch result {
-        case .success(let snapshot):
-            update(snapshot)
-        case .failure(let message):
-            latestSnapshot = nil
-            updateStatusButton()
-            statusItem.button?.toolTip = message
-            for item in quotaDetailItems {
-                item.isHidden = true
+            guard let self else { return }
+            self.states[service]?.finish(result, ticket: ticket, at: Date(), interval: self.interval(service))
+            if ticket == self.states[service]?.generation, service == .gpt {
+                self.states[service]?.next = started.addingTimeInterval(self.interval(service) - 0.1)
             }
-            errorItem.title = message
-            errorItem.isHidden = false
-            updateWindow(error: message)
+            if service == .claude, let marker = self.states[service]?.snapshot?.grantMarker { self.grantMarker = marker }
+            self.render()
+            if ticket != self.states[service]?.generation { self.request(service) }
         }
-
-        scheduleNextRefresh()
     }
 
-    private func scheduleNextRefresh() {
-        timer?.invalidate()
-        timer = nil
-
-        guard let interval = nextRefreshInterval() else {
-            return
+    func tick() {
+        let now = Date()
+        if settings.enabled.contains(.gpt), stamp != QuotaReader.authModified {
+            stamp = QuotaReader.authModified
+            states[.gpt]?.invalidate()
+            render()
         }
-
-        timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
-            Task { @MainActor in
-                self?.refresh(nil)
-            }
-        }
-        if let timer { RunLoop.main.add(timer, forMode: .common) }
-    }
-
-    private func nextRefreshInterval() -> TimeInterval? {
-        guard var interval = RefreshMode.current.baseInterval else {
-            return nil
-        }
-
-        if let snapshot = latestSnapshot {
-            let resetDates = [
-                snapshot.event.fiveHourQuota?.resetDate,
-                snapshot.event.rateLimits.weekly?.resetDate
-            ].compactMap { $0 }
-
-            for resetDate in resetDates {
-                let secondsUntilReset = resetDate.timeIntervalSinceNow
-                if secondsUntilReset > 0, secondsUntilReset < interval {
-                    interval = max(2, secondsUntilReset + 2)
+        for service in settings.enabled {
+            if let snapshot = states[service]?.snapshot {
+                let limits = snapshot.event.rateLimits
+                let windows = [limits.primary, limits.secondary].compactMap { $0 } + snapshot.additional.values
+                if snapshot.isHistorical && now.timeIntervalSince(snapshot.logDate) >= 600 {
+                    states[service]?.snapshot = nil
+                    render()
+                } else if windows.contains(where: { window in
+                    guard let date = window.resetDate else { return false }
+                    return date <= now && date > lastTick
+                }) {
+                    render()
+                    if service == .gpt { states[service]?.next = now }
                 }
             }
         }
+        lastTick = now
+        if RefreshMode.current != .manual { refresh(nil) }
+        checkClaude()
+    }
 
-        return interval
+    private var lastTick = Date()
+    private func checkClaude() {
+        guard settings.enabled.contains(.claude), !checking, let ticket = states[.claude]?.generation else { return }
+        checking = true
+        let due = Date() >= renewal.retry
+        Task { [weak self] in
+            let result = await Task.detached(priority: .utility) { () -> Result<ClaudeProvider.Grant, ServiceError> in
+                do { return .success(try ClaudeProvider.grant()) }
+                catch { return .failure(error as? ServiceError ?? .login) }
+            }.value
+            guard let self else { return }
+            defer { self.checking = false }
+            guard self.states[.claude]?.generation == ticket else { return }
+            switch result {
+            case .failure(let reason):
+                if self.grantMarker != nil || self.states[.claude]?.snapshot != nil {
+                    self.grantMarker = nil
+                    self.states[.claude]?.invalidate()
+                    self.states[.claude]?.failure = reason
+                    self.render()
+                }
+            case .success(let grant):
+                let value = grant.expiry
+                let changed = self.grantMarker != grant.marker && (self.grantMarker != nil || self.states[.claude]?.failure != nil)
+                self.grantMarker = grant.marker
+                if value > Date().timeIntervalSince1970 * 1000 {
+                    if changed || self.states[.claude]?.failure?.needsLogin == true {
+                        self.states[.claude]?.invalidate()
+                        self.render()
+                        self.request(.claude)
+                    }
+                    return
+                }
+                if self.states[.claude]?.snapshot != nil {
+                    self.states[.claude]?.invalidate()
+                    self.states[.claude]?.failure = .expired
+                    self.render()
+                }
+                guard due, let current = self.states[.claude]?.generation else { return }
+                let advanced = await Task.detached(priority: .utility) { try? Renewal.attempt(before: value) }.value
+                guard self.states[.claude]?.generation == current else { return }
+                self.renewal.record(advanced: advanced == true, now: Date())
+                if advanced == true {
+                    self.grantMarker = nil
+                    self.request(.claude, manual: true)
+                } else {
+                    self.states[.claude]?.failure = advanced == nil ? .missingCLI : .expired
+                    self.render()
+                }
+            }
+        }
+    }
+
+    private func serviceMenu(_ service: Service) -> NSMenu {
+        let t = AppStrings.text
+        let list = NSMenu()
+        guard service.supported else {
+            list.option(t("尚无已验证的 Mac 本地连接", "No verified Mac connection", "Mac 接続は未検証"), enabled: false) {}
+            return list
+        }
+        let enabled = settings.enabled.contains(service)
+        let pinned = settings.pinned == service
+        list.option(t("启用", "Enable", "有効"), checked: enabled, enabled: !pinned) { [weak self] in
+            guard let self else { return }
+            self.states[service]?.invalidate()
+            if enabled {
+                self.settings.enabled.remove(service)
+                if service == .claude { self.grantMarker = nil }
+            } else {
+                self.settings.enabled.insert(service)
+                self.request(service, authorize: true)
+            }
+            self.render()
+        }
+        list.option(t("常驻菜单栏", "Pin to menu bar", "メニューバーに固定"), checked: pinned, enabled: enabled) { [weak self] in
+            self?.settings.pinned = service
+            self?.render()
+        }
+        let index = settings.order.firstIndex(of: service)!
+        for offset in [-1, 1] {
+            let title = offset < 0 ? t("上移", "Move up", "上へ") : t("下移", "Move down", "下へ")
+            list.option(title, enabled: settings.order.indices.contains(index + offset)) { [weak self] in
+                self?.settings.move(service, to: index + offset)
+                self?.render()
+            }
+        }
+        let rename = t("重命名", "Rename", "名前を変更")
+        list.option(rename + "…") { [weak self] in
+            guard let self else { return }
+            let alert = NSAlert()
+            alert.messageText = rename + " · " + service.rawValue
+            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+            field.stringValue = self.settings.names[service] ?? ""
+            field.placeholderString = service.rawValue
+            alert.accessoryView = field
+            alert.window.initialFirstResponder = field
+            alert.addButton(withTitle: t("保存", "Save", "保存"))
+            alert.addButton(withTitle: AppStrings.cancel).keyEquivalent = "\u{1b}"
+            NSApp.activate(ignoringOtherApps: true)
+            if alert.runModal() == .alertFirstButtonReturn {
+                self.settings.rename(service, to: field.stringValue)
+                self.render()
+            }
+        }
+        return list
     }
 
     @objc private func openDashboard(_ sender: Any?) {
@@ -2407,13 +2335,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             configureControlWindow()
         }
 
-        if let snapshot = latestSnapshot {
-            updateWindow(snapshot)
-        } else {
-            windowOverviewView.isHidden = true
-            windowErrorLabel.isHidden = false
-        }
-
+        render()
         NSApp.setActivationPolicy(.regular)
         controlWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -2425,11 +2347,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         windowOverviewView.translatesAutoresizingMaskIntoConstraints = false
         windowOverviewView.isHidden = true
-
-        windowErrorLabel.font = .systemFont(ofSize: 13, weight: .regular)
-        windowErrorLabel.textColor = .secondaryLabelColor
-        windowErrorLabel.alignment = .center
-        windowErrorLabel.translatesAutoresizingMaskIntoConstraints = false
 
         configureWindowButton(windowRefreshButton, action: #selector(refresh(_:)))
         configureWindowButton(windowUpdateButton, action: #selector(checkForUpdates(_:)))
@@ -2448,7 +2365,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         buttonStack.spacing = 8
         buttonStack.translatesAutoresizingMaskIntoConstraints = false
 
-        let stack = NSStackView(views: [windowOverviewView, windowErrorLabel, buttonStack])
+        let stack = NSStackView(views: [windowOverviewView, buttonStack])
         stack.orientation = .vertical
         stack.alignment = .centerX
         stack.spacing = 14
@@ -2461,8 +2378,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             stack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 18),
             stack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -18),
             windowOverviewView.widthAnchor.constraint(equalToConstant: 420),
-            windowErrorLabel.widthAnchor.constraint(equalToConstant: 420),
-            windowErrorLabel.heightAnchor.constraint(greaterThanOrEqualToConstant: 80),
             buttonStack.widthAnchor.constraint(equalToConstant: 420)
         ])
 
@@ -2518,7 +2433,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         RefreshMode.current = mode
         updateRefreshModeMenuState()
-        scheduleNextRefresh()
+        for service in settings.enabled {
+            states[service]?.next = Date().addingTimeInterval(interval(service))
+        }
     }
 
     @objc private func selectMenuBarDisplayMode(_ sender: NSMenuItem) {
@@ -2589,87 +2506,90 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func update(_ snapshot: QuotaSnapshot) {
-        latestSnapshot = snapshot
-        updateStaticMenuText()
+    func render() {
+        if PanelSettings.load() != settings { settings.save() }
+        let t = AppStrings.text
+        servicesItem.title = t("服务", "Services", "サービス")
+        let list = NSMenu()
+        for service in settings.order {
+            let item = list.addItem(withTitle: settings.name(service), action: nil, keyEquivalent: "")
+            item.state = settings.enabled.contains(service) ? .on : .off
+            item.submenu = serviceMenu(service)
+        }
+        servicesItem.submenu = list
+        appearanceItem.title = t("外观", "Appearance", "外観")
+        let appearance = NSMenu()
+        for used in [false, true] {
+            let title = used ? t("已用", "Used", "使用済み") : t("剩余", "Remaining", "残り")
+            appearance.option(title, checked: settings.used == used) { [weak self] in
+                self?.settings.used = used
+                self?.render()
+            }
+        }
+        appearance.option(t("高对比深色", "High contrast dark", "高コントラスト・ダーク"), checked: settings.dark) { [weak self] in
+            self?.settings.dark.toggle()
+            self?.render()
+        }
+        let scale = appearance.group(t("菜单栏缩放", "Menu bar scale", "メニューバーの倍率"))
+        for value in stride(from: 50, through: 100, by: 5) {
+            scale.option("\(value)%", checked: settings.scale == value) { [weak self] in
+                self?.settings.scale = value
+                self?.render()
+            }
+        }
+        appearanceItem.submenu = appearance
+        overviewView.isHidden = false
+        overviewView.appearance = settings.dark ? NSAppearance(named: .darkAqua) : nil
+        overviewView.wantsLayer = settings.dark
+        overviewView.layer?.backgroundColor = settings.dark ? NSColor.black.cgColor : nil
+        overviewView.render(settings, states, formatter: timeFormatter)
+        if let window = controlWindow {
+            window.appearance = overviewView.appearance
+            windowOverviewView.isHidden = false
+            windowOverviewView.render(settings, states, formatter: timeFormatter)
+            window.setContentSize(NSSize(width: 456, height: windowOverviewView.frame.height + 82))
+        }
         updateStatusButton()
-        guard let weekly = snapshot.event.rateLimits.weekly else {
-            overviewItem.isHidden = true
-            updateWindow(error: "7d --")
-            return
-        }
-        let fiveHour = snapshot.event.fiveHourQuota
-        statusItem.button?.toolTip = AppStrings.quotaToolTip(
-            fiveHour: fiveHour?.remainingPercent,
-            weekly: weekly.remainingPercent
-        ) + "\n" + (snapshot.isHistorical ? AppStrings.historicalData + "\n" : "")
-            + AppStrings.dataUpdated(timeFormatter.string(from: snapshot.logDate))
-
-        let plan = AppStrings.planName(snapshot.event.planType)
-        for item in quotaDetailItems {
-            item.isHidden = false
-        }
-        overviewView.update(
-            snapshot: snapshot,
-            plan: plan,
-            timeFormatter: timeFormatter,
-            shortTimeFormatter: shortTimeFormatter
-        )
-        updateWindow(snapshot)
-        errorItem.isHidden = true
     }
 
     private func updateStatusButton() {
-        guard let button = statusItem.button else {
-            return
-        }
-
-        let fiveHour = QuotaStatusImage.currentWindow(latestSnapshot?.event.fiveHourQuota, snapshot: latestSnapshot)
-        let weekly = QuotaStatusImage.currentWindow(latestSnapshot?.event.rateLimits.weekly, snapshot: latestSnapshot)
-        let fiveText = fiveHour.map { "\($0.remainingPercent)%" } ?? "--"
-        let weekText = weekly.map { "\($0.remainingPercent)%" } ?? "--"
-        let fiveReset = QuotaStatusImage.resetText(for: fiveHour?.resetDate, weekly: false)
-        let weekReset = QuotaStatusImage.resetText(for: weekly?.resetDate, weekly: true)
-        button.setAccessibilityLabel("5h \(fiveText) \(fiveReset), 7d \(weekText) \(weekReset)")
-
+        guard let button = statusItem.button else { return }
+        let service = settings.pinned
+        let snapshot = states[service]?.snapshot
+        let limits = snapshot?.event.rateLimits
+        let five = QuotaStatusImage.currentWindow(limits?.fiveHour, snapshot: snapshot)
+        let week = QuotaStatusImage.currentWindow(limits?.weekly, snapshot: snapshot)
+        let single = service == .anti || (limits?.fiveHour == nil && limits?.weekly != nil)
+        let text = (single ? "" : "5h " + settings.percent(five) + " / ") + "7d " + settings.percent(week)
+        let detail = states[service]?.failure?.reason(service) ?? snapshot.map {
+            $0.source.title + " · " + timeFormatter.string(from: $0.logDate)
+        } ?? "—"
+        button.toolTip = settings.name(service) + " · " + settings.direction + "  " + text + "\n" + detail
+        button.setAccessibilityLabel(button.toolTip)
+        let scale = CGFloat(settings.scale) / 100
+        let darkNumbers = settings.dark && MenuBarDisplayMode.current == .numbers
+        button.wantsLayer = darkNumbers
+        button.layer?.backgroundColor = darkNumbers ? NSColor.black.cgColor : nil
+        button.layer?.cornerRadius = 5
+        button.contentTintColor = darkNumbers ? .white : nil
         switch MenuBarDisplayMode.current {
         case .bars:
-            statusItem.length = QuotaStatusImage.size.width + 8
+            statusItem.length = QuotaStatusImage.size.width * scale + 8
             button.title = ""
             button.imagePosition = .imageOnly
             button.imageScaling = .scaleNone
-            button.image = QuotaStatusImage.make(
-                fiveHour: fiveHour?.remainingPercent,
-                weekly: weekly?.remainingPercent,
-                fiveHourReset: fiveHour?.resetDate,
-                weeklyReset: weekly?.resetDate
-            )
-            button.needsDisplay = true
+            button.image = QuotaStatusImage.make(fiveHour: five?.remainingPercent, weekly: week?.remainingPercent,
+                fiveHourReset: five?.resetDate, weeklyReset: week?.resetDate,
+                used: settings.used, scale: scale, dark: settings.dark, weeklyOnly: single)
         case .numbers:
-            statusItem.length = NSStatusItem.variableLength
+            statusItem.length = 148 * scale + 8
             button.image = nil
             button.imagePosition = .noImage
-            button.title = "5h \(fiveText) / 7d \(weekText)"
+            button.attributedTitle = NSAttributedString(string: text, attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 13 * scale, weight: .medium),
+                .foregroundColor: settings.dark ? NSColor.white : NSColor.labelColor
+            ])
         }
-    }
-
-    private func updateWindow(_ snapshot: QuotaSnapshot) {
-        windowOverviewView.isHidden = false
-        windowErrorLabel.isHidden = true
-        let plan = AppStrings.planName(snapshot.event.planType)
-        windowOverviewView.update(
-            snapshot: snapshot,
-            plan: plan,
-            timeFormatter: timeFormatter,
-            shortTimeFormatter: shortTimeFormatter
-        )
-        controlWindow?.setContentSize(NSSize(width: 456, height: snapshot.event.fiveHourQuota == nil ? 316 : 396))
-    }
-
-    private func updateWindow(error: String) {
-        windowOverviewView.isHidden = true
-        windowErrorLabel.isHidden = false
-        windowErrorLabel.stringValue = error
     }
 
     @objc private func selectSystemLanguage(_ sender: Any?) {
@@ -2694,11 +2614,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updateStaticMenuText()
         updateRefreshModeMenuState()
 
-        if let snapshot = latestSnapshot {
-            update(snapshot)
-        } else {
-            refresh(nil)
-        }
+        render()
     }
 
     @objc private func quit(_ sender: Any?) {
@@ -2713,7 +2629,7 @@ if CommandLine.arguments.contains("--diagnostics") {
         let snapshot = try QuotaReader().readLatest()
         if let weekly = snapshot.event.rateLimits.weekly {
             print("weekly_remaining=\(weekly.remainingPercent)")
-            print("weekly_reset=\(weekly.resetDate)")
+            print("weekly_reset=\(weekly.resetDate?.description ?? "--")")
         } else {
             print("weekly_remaining=--")
             print("weekly_reset=--")
@@ -2722,7 +2638,7 @@ if CommandLine.arguments.contains("--diagnostics") {
         print("five_hour_visible=\(snapshot.event.fiveHourQuota != nil)")
         if let fiveHour = snapshot.event.fiveHourQuota {
             print("five_hour_remaining=\(fiveHour.remainingPercent)")
-            print("five_hour_reset=\(fiveHour.resetDate)")
+            print("five_hour_reset=\(fiveHour.resetDate?.description ?? "--")")
         }
         print("source=\(snapshot.source.title)")
         print("historical=\(snapshot.isHistorical)")
