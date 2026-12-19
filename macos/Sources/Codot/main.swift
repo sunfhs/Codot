@@ -2172,7 +2172,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func refresh(_ sender: Any?) {
-        for service in settings.enabled { request(service, manual: sender != nil) }
+        for service in settings.enabled {
+            let authorize: Bool
+            if service == .claude, sender != nil, case .denied = states[service]?.failure {
+                authorize = true
+            } else {
+                authorize = false
+            }
+            request(service, manual: sender != nil, authorize: authorize)
+        }
     }
 
     @objc private func wake() {
@@ -2239,7 +2247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private var lastTick = Date()
     private func checkClaude() {
-        guard settings.enabled.contains(.claude), !checking, let ticket = states[.claude]?.generation else { return }
+        guard settings.enabled.contains(.claude), !checking, states[.claude]?.busy == false, let ticket = states[.claude]?.generation else { return }
         checking = true
         let due = Date() >= renewal.retry
         Task { [weak self] in

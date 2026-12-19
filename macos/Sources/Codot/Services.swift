@@ -60,7 +60,7 @@ enum ServiceError: Error, Sendable {
         case .login: return service == .claude
             ? t("请在 Claude Code 登录", "Sign in to Claude Code", "Claude Code にログインしてください")
             : t("请检查 Codex 登录", "Check Codex login", "Codex のログインを確認")
-        case .denied: return t("钥匙串不可用，重新启用以授权", "Keychain unavailable. Enable again to authorize", "キーチェーンの許可には再度有効化")
+        case .denied: return t("请点「立即刷新」授权钥匙串", "Choose Refresh Now to allow Keychain access", "「今すぐ更新」でキーチェーンを許可")
         case .expired: return t("授权已过期，请检查 Claude Code", "Expired. Check Claude Code", "期限切れ。Claude Code を確認")
         case .missingCLI: return t("找不到已签名的 CLI", "Signed CLI missing", "署名済み CLI がありません")
         case .limited: return t("限流，稍后重试", "Rate limited", "レート制限")
@@ -148,6 +148,10 @@ struct ClaudeProvider: UsageProvider {
         var marker: Int { token.hashValue }
     }
 
+    // Classic macOS keychain ACL prompts can ignore LAContext. Serialize the
+    // process-wide interaction flag and restore it immediately after this lookup.
+    private static let keychainLock = NSLock()
+
     static func grant(authorize: Bool = false) throws -> Grant {
         let context = LAContext()
         context.interactionNotAllowed = !authorize
@@ -158,7 +162,14 @@ struct ClaudeProvider: UsageProvider {
             kSecReturnData as String: true
         ]
         var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        let status = try keychainLock.withLock {
+            var prior = DarwinBoolean(false)
+            guard SecKeychainGetUserInteractionAllowed(&prior) == errSecSuccess,
+                  SecKeychainSetUserInteractionAllowed(authorize) == errSecSuccess
+            else { throw ServiceError.denied }
+            defer { SecKeychainSetUserInteractionAllowed(prior.boolValue) }
+            return SecItemCopyMatching(query as CFDictionary, &item)
+        }
         if status == errSecItemNotFound { throw ServiceError.login }
         guard status == errSecSuccess, let data = item as? Data,
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],

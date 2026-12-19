@@ -2,8 +2,6 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/build/Codot.app"
-xattr -d com.apple.FinderInfo "$APP" 2>/dev/null || true
-codesign --verify --deep --strict "$APP"
 VERSION="$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")"
 ARCH="$(uname -m)"
 [[ "$ARCH" != x86_64 ]] || ARCH=x64
@@ -12,6 +10,7 @@ STAGE="$(mktemp -d "$ROOT/.build/package.XXXXXX")"
 BUNDLE="$STAGE/$NAME"
 mkdir -p "$BUNDLE/scripts"
 ditto --norsrc --noextattr "$APP" "$BUNDLE/Codot.app"
+codesign --verify --deep --strict "$BUNDLE/Codot.app"
 cp "$ROOT/scripts/install.command" "$BUNDLE/scripts/install.command"
 printf '#!/bin/bash\ncd "$(dirname "$0")"\nexec bash scripts/install.command\n' > "$BUNDLE/Install Codot.command"
 chmod +x "$BUNDLE/Install Codot.command" "$BUNDLE/scripts/install.command"
