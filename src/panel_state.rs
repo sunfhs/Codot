@@ -32,6 +32,8 @@ pub struct Preferences {
     #[serde(default = "full_size")]
     pub scale: u32,
     #[serde(default)]
+    pub show_used: bool,
+    #[serde(default)]
     pub aliases: [String; 3],
     pub codex: bool,
     pub claude: bool,
@@ -67,6 +69,7 @@ impl Preferences {
     pub fn new(claude: bool, codex: bool) -> Self {
         let mut prefs = Self {
             scale: 100,
+            show_used: false,
             aliases: Default::default(),
             panel: Panel {
                 rows: DEFAULT_ORDER,
@@ -186,10 +189,10 @@ pub enum Window {
     Short,
     Week,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Row {
     pub window: Window,
-    pub remaining: Option<u8>,
+    pub used: Option<f64>,
     pub reset_unix: Option<u64>,
 }
 pub fn display_rows(short: Option<Row>, week: Option<Row>) -> Vec<Row> {
@@ -204,11 +207,13 @@ mod tests {
         let mut p = Preferences::new(true, true);
         p.rename(Claude, "  Work  ");
         p.scale = 75;
+        p.show_used = true;
         p.reorder(Claude, 0);
         let mut restored: Preferences =
             serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
         assert_eq!(restored.alias(Claude, "default"), "Work");
         assert_eq!(restored.scale, 75);
+        assert!(restored.show_used);
         restored.rename(Claude, " ");
         assert_eq!(restored.alias(Claude, "default"), "default");
         restored.scale = 40;
@@ -244,12 +249,12 @@ mod tests {
     fn weekly_only_and_missing_are_distinct() {
         let week = Row {
             window: Window::Week,
-            remaining: Some(0),
+            used: Some(100.0),
             reset_unix: None,
         };
         let short = Row {
             window: Window::Short,
-            remaining: None,
+            used: None,
             reset_unix: None,
         };
         assert_eq!(display_rows(None, Some(week)), vec![week]);

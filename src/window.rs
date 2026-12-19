@@ -166,6 +166,8 @@ const IDM_BAR_SLIM: u16 = 96;
 const IDM_FONT_STANDARD: u16 = 97;
 const IDM_FONT_LARGE: u16 = 98;
 const IDM_APPEARANCE_RECOMMENDED: u16 = 99;
+const IDM_REMAINING: u16 = 661;
+const IDM_USED: u16 = 662;
 const IDM_APPEARANCE_RESET: u16 = 100;
 const IDM_MONITOR_FIRST: u16 = 200;
 const MAX_MONITOR_MENU_ITEMS: usize = 100;
@@ -470,6 +472,7 @@ fn legacy_provider_migration() {
         "antigravity":true,"muse":true,"scale":75}}"#).unwrap();
     let prefs = file.providers.as_ref().unwrap();
     assert_eq!(prefs.scale, 75);
+    assert!(!prefs.show_used);
     assert_eq!(prefs.aliases, ["C", "GPT", "AG"]);
     assert_eq!(prefs.panel.pinned, Service::Claude);
     assert_eq!(prefs.active(), [Service::Claude, Service::Antigravity]);
@@ -898,7 +901,7 @@ fn tray_icon_data_from_state() -> Option<tray_icon::TrayIconData> {
                 tooltip: if services.is_empty() {
                     strings.window_title.to_string()
                 } else {
-                    services.join("\n")
+                    format!("{} · {}", quota_label(s.language, s.prefs.show_used), services.join("\n"))
                 },
             })
         }
@@ -1142,6 +1145,7 @@ fn weekly_display(s: &AppState) -> (f64, String) {
         &d.weekly,
         s.language.strings(),
         true,
+        s.prefs.show_used,
         poller::UsageWindowKind::Weekly,
     );
     quota_refresh::mark_stale(&mut text, service.stale(SystemTime::now()));
@@ -1149,7 +1153,7 @@ fn weekly_display(s: &AppState) -> (f64, String) {
 }
 fn refresh_usage_texts(state: &mut AppState) {
     let strings = state.language.strings();
-    let show_remaining = state.language.compact_quota();
+    let compact = state.language.compact_quota();
     let Some(data) = state.data.as_ref() else {
         return;
     };
@@ -1158,13 +1162,15 @@ fn refresh_usage_texts(state: &mut AppState) {
         state.session_text = poller::format_line(
             &claude_code.session,
             strings,
-            show_remaining,
+            compact,
+            state.prefs.show_used,
             poller::UsageWindowKind::Session,
         );
         state.weekly_text = poller::format_line(
             &claude_code.weekly,
             strings,
-            show_remaining,
+            compact,
+            state.prefs.show_used,
             poller::UsageWindowKind::Weekly,
         );
     } else if state.show_claude_code {
@@ -1177,16 +1183,18 @@ fn refresh_usage_texts(state: &mut AppState) {
     }
 
     if let Some(codex) = data.codex.as_ref() {
-        state.codex_session_text = poller::format_codex_line(
+        state.codex_session_text = poller::format_line(
             &codex.session,
             strings,
-            show_remaining,
+            compact,
+            state.prefs.show_used,
             poller::UsageWindowKind::Session,
         );
-        state.codex_weekly_text = poller::format_codex_line(
+        state.codex_weekly_text = poller::format_line(
             &codex.weekly,
             strings,
-            show_remaining,
+            compact,
+            state.prefs.show_used,
             poller::UsageWindowKind::Weekly,
         );
     } else if state.show_codex {
@@ -1202,7 +1210,8 @@ fn refresh_usage_texts(state: &mut AppState) {
         state.antigravity_session_text = poller::format_line(
             &antigravity.session,
             strings,
-            show_remaining,
+            compact,
+            state.prefs.show_used,
             poller::UsageWindowKind::Session,
         );
         state.antigravity_weekly_text =
@@ -1212,7 +1221,8 @@ fn refresh_usage_texts(state: &mut AppState) {
                 poller::format_line(
                     &antigravity.weekly,
                     strings,
-                    show_remaining,
+                    compact,
+                    state.prefs.show_used,
                     poller::UsageWindowKind::Weekly,
                 )
             };
@@ -1838,11 +1848,11 @@ fn usage_layout_widths(language: LanguageId, appearance: Appearance) -> (i32, i3
     }
 }
 
-fn usage_percent_for_display(language: LanguageId, used_percentage: f64) -> f64 {
-    if language.compact_quota() {
-        poller::remaining_percentage(used_percentage)
+fn quota_label(language: LanguageId, show_used: bool) -> &'static str {
+    if show_used {
+        language.text("已用", "Used", "使用済み")
     } else {
-        used_percentage.clamp(0.0, 100.0)
+        language.text("剩余", "Remaining", "残り")
     }
 }
 
@@ -2300,6 +2310,8 @@ fn update_quota_tooltips() {
                         }
                     }
                 }
+                text.push_str(" · ");
+                text.push_str(quota_label(s.language, s.prefs.show_used));
                 regions.push((
                     RECT {
                         left,
@@ -2328,6 +2340,7 @@ fn render_layered() {
         language,
         appearance,
         strings,
+        show_used,
         session_pct,
         session_text,
         weekly_pct,
@@ -2355,6 +2368,7 @@ fn render_layered() {
                 s.language,
                 s.appearance,
                 s.language.strings(),
+                s.prefs.show_used,
                 s.session_percent,
                 s.session_text.clone(),
                 s.weekly_percent,
@@ -2447,6 +2461,7 @@ fn render_layered() {
             &track,
             language,
             strings,
+            show_used,
             session_pct,
             &session_text,
             weekly_pct,
@@ -2526,6 +2541,7 @@ fn paint_content(
     track: &Color,
     language: LanguageId,
     strings: Strings,
+    show_used: bool,
     session_pct: f64,
     session_text: &str,
     weekly_pct: f64,
@@ -2548,12 +2564,12 @@ fn paint_content(
 ) {
     unsafe {
         let is_dark = appearance.is_dark(is_dark);
-        let session_pct = usage_percent_for_display(language, session_pct);
-        let weekly_pct = usage_percent_for_display(language, weekly_pct);
-        let codex_session_pct = usage_percent_for_display(language, codex_session_pct);
-        let codex_weekly_pct = usage_percent_for_display(language, codex_weekly_pct);
-        let antigravity_session_pct = usage_percent_for_display(language, antigravity_session_pct);
-        let antigravity_weekly_pct = usage_percent_for_display(language, antigravity_weekly_pct);
+        let session_pct = poller::quota_percent(session_pct, show_used);
+        let weekly_pct = poller::quota_percent(weekly_pct, show_used);
+        let codex_session_pct = poller::quota_percent(codex_session_pct, show_used);
+        let codex_weekly_pct = poller::quota_percent(codex_weekly_pct, show_used);
+        let antigravity_session_pct = poller::quota_percent(antigravity_session_pct, show_used);
+        let antigravity_weekly_pct = poller::quota_percent(antigravity_weekly_pct, show_used);
         let (label_width, text_width) = usage_layout_widths(language, appearance);
 
         let client_rect = RECT {
@@ -3525,6 +3541,16 @@ unsafe extern "system" fn wnd_proc(
         WM_COMMAND => {
             let id = wparam.0 as u16;
             match id {
+                IDM_REMAINING | IDM_USED => {
+                    if let Some(s) = lock_state().as_mut() {
+                        s.prefs.show_used = id == IDM_USED;
+                        refresh_usage_texts(s);
+                    }
+                    save_state_settings();
+                    render_layered();
+                    sync_tray_icons(hwnd);
+                    flyout::refresh();
+                }
                 650..=660 => {
                     let scale = 50 + u32::from(id - 650) * 5;
                     if let Some(s) = lock_state().as_mut() {
@@ -3884,6 +3910,7 @@ fn show_context_menu(hwnd: HWND) {
             show_session_window,
             show_weekly_window,
             alert_threshold_percent,
+            show_used,
             appearance,
         ) = {
             let state = lock_state();
@@ -3902,6 +3929,7 @@ fn show_context_menu(hwnd: HWND) {
                     s.show_session_window,
                     s.show_weekly_window,
                     s.alert_threshold_percent,
+                    s.prefs.show_used,
                     s.appearance,
                 ),
                 None => (
@@ -3918,6 +3946,7 @@ fn show_context_menu(hwnd: HWND) {
                     true,
                     true,
                     0,
+                    false,
                     Appearance::default(),
                 ),
             }
@@ -4156,6 +4185,15 @@ fn show_context_menu(hwnd: HWND) {
             language.text("进度条粗细", "Bar thickness", "バーの太さ"),
         );
 
+        let mode_menu = CreatePopupMenu().unwrap();
+        for (id, used) in [(IDM_REMAINING, false), (IDM_USED, true)] {
+            append_appearance_choice(mode_menu, id, show_used == used, quota_label(language, used));
+        }
+        append_appearance_submenu(
+            appearance_menu,
+            mode_menu,
+            language.text("额度显示", "Quota display", "利用枠の表示"),
+        );
         let size_menu = CreatePopupMenu().unwrap();
         for i in 0..=10u16 {
             let n = 50 + u32::from(i) * 5;
@@ -4434,6 +4472,7 @@ fn paint(hdc: HDC, hwnd: HWND) {
         appearance,
         language,
         strings,
+        show_used,
         session_pct,
         session_text,
         weekly_pct,
@@ -4459,6 +4498,7 @@ fn paint(hdc: HDC, hwnd: HWND) {
                 s.appearance,
                 s.language,
                 s.language.strings(),
+                s.prefs.show_used,
                 s.session_percent,
                 s.session_text.clone(),
                 s.weekly_percent,
@@ -4512,6 +4552,7 @@ fn paint(hdc: HDC, hwnd: HWND) {
             &track,
             language,
             strings,
+            show_used,
             session_pct,
             &session_text,
             weekly_pct,
