@@ -2780,6 +2780,7 @@ fn check_account_changes() -> bool {
     for (i, new) in snapshots.into_iter().enumerate() {
         if s.fingerprints[i] != new {
             s.fingerprints[i] = new;
+            if i == 0 { crate::claude_auth::credentials_changed(); }
             if s.prefs.polling()[i] {
                 s.monitor.invalidate(i, Instant::now());
                 changed = true;
@@ -3346,6 +3347,9 @@ unsafe extern "system" fn wnd_proc(
                     }
                 }
                 TIMER_FRESHNESS => {
+                    if lock_state().as_ref().is_some_and(|s| s.prefs.claude) {
+                        crate::claude_auth::tick();
+                    }
                     if check_account_changes() {
                         request_poll(SendHwnd::from_hwnd(hwnd), false);
                     }

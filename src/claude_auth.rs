@@ -5,7 +5,10 @@ use std::{
     os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicI64, Ordering},
+        Mutex,
+    },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use windows::{
@@ -56,6 +59,43 @@ impl Retry {
     }
 }
 
+// Unix milliseconds, serviced by the existing five-second UI freshness timer.
+// The UI never opens the credential file or waits for the CLI.
+static NEXT_CHECK: AtomicI64 = AtomicI64::new(0);
+
+pub fn credentials_changed() {
+    NEXT_CHECK.store(0, Ordering::Release);
+}
+
+fn claim_due(deadline: &AtomicI64, now: i64) -> bool {
+    deadline
+        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |due| {
+            (due <= now).then_some(now.saturating_add(60_000))
+        })
+        .is_ok()
+}
+
+pub fn tick() {
+    let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
+        return;
+    };
+    if claim_due(&NEXT_CHECK, now.as_millis() as i64) {
+        let _ = std::thread::Builder::new()
+            .name("claude-expiry".into())
+            .spawn(renew_if_needed);
+    }
+}
+
+fn next_check(now: i64, expiry: Option<i64>, cooldown: Option<Duration>) -> i64 {
+    match expiry {
+        Some(t) if t > now => t,
+        Some(t) if t > 0 => {
+            now.saturating_add(cooldown.unwrap_or(Duration::from_secs(60)).as_millis() as i64)
+        }
+        _ => i64::MAX, // file watcher re-arms on login
+    }
+}
+
 pub fn renew_if_needed() -> bool {
     static STATE: Mutex<Retry> = Mutex::new(Retry {
         failed_expiry: None,
@@ -68,7 +108,18 @@ pub fn renew_if_needed() -> bool {
     let Ok(wall) = SystemTime::now().duration_since(UNIX_EPOCH) else {
         return false;
     };
-    let attempt = retry.failures;
+    let before = crate::poller::claude_expiry();
+    let wall_ms = wall.as_millis() as i64;
+    if before.is_none_or(|t| t <= 0 || t > wall_ms) {
+        *retry = Retry::default();
+        NEXT_CHECK.store(next_check(wall_ms, before, None), Ordering::Release);
+        return false;
+    }
+    let attempt = if retry.failed_expiry == before {
+        retry.failures
+    } else {
+        0
+    };
     let mut outcome = None;
     let renewed = retry.check(
         Instant::now(),
@@ -80,11 +131,21 @@ pub fn renew_if_needed() -> bool {
             outcome = Some((cli.map(|(version, _)| version), result));
         },
     );
+    let after = crate::poller::claude_expiry();
+    let current_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or(wall)
+        .as_millis() as i64;
+    let cooldown = retry
+        .next
+        .map(|until| until.saturating_duration_since(Instant::now()));
+    NEXT_CHECK.store(next_check(current_ms, after, cooldown), Ordering::Release);
     // Keep only the last attempt. No paths, command output or account data.
     if let (Some((version, result)), Some(dir)) = (outcome, dirs::config_dir()) {
         let report = serde_json::json!({
             "attempt_unix": wall.as_secs(), "cli_version": version,
-            "command_ok": result, "expiry_advanced": renewed
+            "command_ok": result, "expiry_advanced": renewed,
+            "before_expiry_ms": before, "after_expiry_ms": after
         });
         let _ = fs::write(
             dir.join("CodexUsage/claude-renewal.json"),
@@ -246,6 +307,20 @@ fn verified(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn expiry_wakeup_does_not_depend_on_usage_rate_limit() {
+        let deadline = AtomicI64::new(next_check(1, Some(5000), None));
+        assert!(!claim_due(&deadline, 4999));
+        assert!(claim_due(&deadline, 5000));
+        assert!(!claim_due(&deadline, 5001));
+        assert!(claim_due(&deadline, 100000)); // wake after sleep
+        assert_eq!(
+            next_check(5000, Some(5000), Some(Duration::from_secs(300))),
+            305000
+        );
+        assert_eq!(next_check(5000, None, None), i64::MAX);
+        assert_eq!(next_check(5000, Some(86000), None), 86000);
+    }
     #[test]
     fn prefer_working_version_then_rotate_after_backoff() {
         let pick = |versions: &[u32], attempt| {
