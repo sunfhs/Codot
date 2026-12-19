@@ -3,8 +3,8 @@ set -euo pipefail
 export CODEX_VISUAL_LANGUAGE=en
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-APP_BINARY="$ROOT_DIR/build/CodexVisual.app/Contents/MacOS/CodexVisual"
-TEST_DIR="$(mktemp -d "${TMPDIR:-/tmp}/codexvisual-quota-test.XXXXXX")"
+APP_BINARY="$ROOT_DIR/build/Codot.app/Contents/MacOS/Codot"
+TEST_DIR="$(mktemp -d "${TMPDIR:-/tmp}/codot-quota-test.XXXXXX")"
 export CODEX_VISUAL_CACHE_DIR="$TEST_DIR/cache"
 
 cleanup() {

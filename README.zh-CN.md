@@ -35,7 +35,7 @@ Windows 任务栏 + macOS 菜单栏，一个项目、一个下载入口。两行
 | Mac（Apple Silicon）macOS 13+ | [下载 Mac · Apple Silicon 版](https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-arm64.zip) | 解压后双击 `Install.command` |
 | Mac（Intel）macOS 13+ | [下载 Mac · Intel 版](https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-x64.zip) | 解压后双击 `Install.command` |
 
-先在本机 Codex / ChatGPT 登录。安装后自动配置开机或登录启动。Windows 安装到当前用户目录；Mac 安装到 `~/Applications/CodexVisual.app`，保留原来的偏好设置。已有 Mac App 会备份到 `~/Applications/CodexVisual-backups/`；如果旧的 `/Applications` App 没有移动权限，请先通过 Finder 备份后移走。
+当前私库版 Mac 安装包请双击 `Install Codot.command`。Codot 安装在 `/Applications/Codot.app`，首次启动迁移旧偏好。卸载时只移走本应用和经核对的登录启动项。上方下载链接指向历史公开版本。
 
 下载附有 SHA-256 校验文件。程序尚未进行公开代码签名；Mac 包使用 ad-hoc 签名，没有 Developer ID 公证，系统可能阻止首次运行。可按下方命令在自己的 Mac 构建；安装流程不要求关闭 Gatekeeper。
 
@@ -86,6 +86,6 @@ GitHub Actions 在 Windows、Apple Silicon Mac 和 Intel Mac 上分别构建并�
 
 Windows 复用本机 Codex 登录信息读取官方服务；Mac 使用本机 `codex app-server`，保留本地日志回退。账号凭据、缓存、聊天记录均不随本项目发布。Mac 诊断输出可能含本机路径，公开前请检查。
 
-Windows 来源：[upstream-ray/codex-usage-monitor](https://github.com/upstream-ray/codex-usage-monitor)；Mac 来源：[orangeshushu/CodexVisual](https://github.com/orangeshushu/CodexVisual)，合入 sunfhs 的菜单栏定制。原 Mac 仓库保留为历史备份。许可范围与来源见 [NOTICE.md](NOTICE.md)，Mac 原说明见 [macos/README.upstream.md](macos/README.upstream.md)。
+Windows 来源：[upstream-ray/codex-usage-monitor](https://github.com/upstream-ray/codex-usage-monitor)；Mac 来源：[orangeshushu](NOTICE.md)，合入 sunfhs 的菜单栏定制。原 Mac 仓库保留为历史备份。许可范围与来源见 [NOTICE.md](NOTICE.md)，Mac 原说明见 [macos/README.upstream.md](macos/README.upstream.md)。
 
 本项目与 OpenAI 无隶属关系。详细的 Windows 安装、卸载说明见 [Windows 文档](docs/windows.md)；原 Mac 安装记录见 [macos/INSTALLATION.md](macos/INSTALLATION.md)。

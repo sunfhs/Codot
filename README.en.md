@@ -35,7 +35,7 @@ Both rows show **remaining** quota and its next reset in your computer's local t
 | Apple Silicon Mac, macOS 13+ | [Download for Apple Silicon Mac](https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-arm64.zip) | Extract and double-click `Install.command` |
 | Intel Mac, macOS 13+ | [Download for Intel Mac](https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-x64.zip) | Extract and double-click `Install.command` |
 
-Sign in to Codex / ChatGPT on the same computer first. The installers enable startup at login. Windows installs into the current user's directory. Mac installs to `~/Applications/CodexVisual.app`, keeps existing preferences, and backs up existing apps to `~/Applications/CodexVisual-backups/`. If an old `/Applications` copy cannot be moved due to permissions, back it up and move it using Finder first.
+The current private Mac build uses `Install Codot.command` and installs to `/Applications/Codot.app`. Codot imports previous preferences on first launch. Uninstall moves only this app and its verified login item to the Trash. The download links above refer to earlier public builds.
 
 SHA-256 checksum files accompany the downloads. Windows binaries are unsigned. Mac apps are ad-hoc signed and are not Developer ID notarized, so macOS may block their first launch. You can build locally with the commands below; installation does not disable Gatekeeper.
 
@@ -84,4 +84,4 @@ GitHub Actions builds and checks Windows, Apple Silicon and Intel apps, then att
 
 `src/` contains the Windows Rust/Win32 app. `macos/` contains the Swift/AppKit app. Each retains its native interface and account reader. Windows reuses local Codex credentials to read the official service. Mac uses the local `codex app-server` and retains local log fallbacks. Credentials, caches and conversations are excluded from this repository. Inspect diagnostic output before sharing because it can contain local paths.
 
-Windows derives from [upstream-ray/codex-usage-monitor](https://github.com/upstream-ray/codex-usage-monitor). Mac derives from [orangeshushu/CodexVisual](https://github.com/orangeshushu/CodexVisual), including sunfhs's menu-bar customization. The old Mac repository remains a historical backup. See [NOTICE.md](NOTICE.md) for provenance and license scope, and [the original Mac README](macos/README.upstream.md) for inherited documentation. This community project is not affiliated with OpenAI.
+Windows derives from [upstream-ray/codex-usage-monitor](https://github.com/upstream-ray/codex-usage-monitor). Mac derives from [orangeshushu](NOTICE.md), including sunfhs's menu-bar customization. The old Mac repository remains a historical backup. See [NOTICE.md](NOTICE.md) for provenance and license scope, and [the original Mac README](macos/README.upstream.md) for inherited documentation. This community project is not affiliated with OpenAI.

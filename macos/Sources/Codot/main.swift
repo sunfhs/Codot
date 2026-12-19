@@ -234,20 +234,22 @@ enum AppStrings {
         "HH:mm:ss"
     }
 
-    static let statusTitlePlaceholder = "Codex --%"
-    static var statusToolTip: String { text("Codex 额度", "Codex quota", "Codex 利用枠") }
+    static let statusTitlePlaceholder = "Codot —"
+    static var statusToolTip: String { "Codot" }
     static var displayOrder: String { text("显示: 五小时 / 每周", "Display: 5-hour / weekly when available", "表示：5時間 / 週間") }
     static var refreshNow: String { text("立即刷新", "Refresh Now", "今すぐ更新") }
-    static var quit: String { text("退出", "Quit", "終了") }
+    static var quit: String { text("退出 Codot", "Quit Codot", "Codot を終了") }
     static var openDashboard: String { text("打开控制窗口", "Open Control Window", "管理ウインドウを開く") }
-    static var uninstall: String { text("卸载额度可视化", "Uninstall CodexVisual", "CodexVisual をアンインストール") }
-    static var uninstallTitle: String { text("卸载额度可视化？", "Uninstall CodexVisual?", "CodexVisual をアンインストールしますか？") }
+    static var uninstall: String { text("卸载 Codot", "Uninstall Codot", "Codot をアンインストール") }
+    static var uninstallTitle: String { text("卸载 Codot？", "Uninstall Codot?", "Codot をアンインストールしますか？") }
     static var uninstallMessage: String {
-        text("这会退出应用，并删除本机安装的 CodexVisual.app 与本地缓存。Codex 登录信息和 Codex 日志不会被删除。", "This will quit the app and remove the installed CodexVisual.app plus local cache. Codex login data and Codex logs will not be removed.", "アプリを終了し、インストール済みの CodexVisual.app とローカルキャッシュを削除します。Codex のログイン情報とログは削除しません。")
+        text("将把此 Codot 应用及其匹配的登录启动项移到废纸篓。保留设置、缓存和各服务的登录信息。",
+             "Move this copy of Codot and its matching login item to the Trash. Settings, caches and service logins will be kept.",
+             "この Codot と対応するログイン項目をゴミ箱に移します。設定、キャッシュ、各サービスのログイン情報は残ります。")
     }
     static var uninstallConfirm: String { text("卸载", "Uninstall", "アンインストール") }
     static var cancel: String { text("取消", "Cancel", "キャンセル") }
-    static var uninstallDone: String { text("额度可视化已卸载", "CodexVisual has been uninstalled", "CodexVisual をアンインストールしました") }
+    static var uninstallDone: String { text("Codot 已卸载", "Codot has been uninstalled", "Codot をアンインストールしました") }
     static var refreshFrequency: String { text("刷新频率", "Refresh Frequency", "更新間隔") }
     static var refreshSmart: String { text("智能刷新", "Smart", "自動") }
     static var refreshEvery5Seconds: String { text("每 5 秒", "Every 5 seconds", "5秒ごと") }
@@ -282,8 +284,8 @@ enum AppStrings {
     static var codexLogs: String { text("Codex 日志", "Codex logs", "Codex ログ") }
     static var localCache: String { text("本地缓存", "local cache", "ローカルキャッシュ") }
     static var migratedCache: String { text("旧版缓存", "legacy cache", "旧キャッシュ") }
-    static var quotaOverview: String { text("使用额度", "Codex Quota", "Codex 利用枠") }
-    static var controlWindowTitle: String { text("额度可视化控制窗口", "CodexVisual Control Window", "CodexVisual 管理ウインドウ") }
+    static var quotaOverview: String { text("Codot 使用额度", "Codot Usage", "Codot の利用状況") }
+    static var controlWindowTitle: String { text("Codot 控制窗口", "Codot Control Window", "Codot 管理ウインドウ") }
     static var noQuotaYet: String { text("还没有读取到 Codex 额度。请打开 Codex 并发送一条消息，然后点击刷新。", "No Codex quota has been read yet. Open Codex, send one message, then click Refresh.", "Codex の利用枠を取得できていません。Codex でメッセージを送信してから更新してください。") }
     static var fiveHourQuota: String { text("5 小时", "5-hour", "5時間") }
     static var weeklyQuota: String { text("每周", "Weekly", "週間") }
@@ -563,8 +565,8 @@ final class CodexAppServerExchange: @unchecked Sendable {
                 "method": "initialize",
                 "params": [
                     "clientInfo": [
-                        "name": "codexvisual",
-                        "title": "CodexVisual",
+                        "name": "codot",
+                        "title": "Codot",
                         "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
                     ],
                     "capabilities": ["experimentalApi": true]
@@ -1130,6 +1132,7 @@ final class QuotaReader: @unchecked Sendable {
         and \(body) not like '%exec_command%'
         and \(body) not like '%tool exec_command%'
         and \(body) not like '%*** Begin Patch%'
+        and \(body) not like '%Sources/Codot%'
         and \(body) not like '%Sources/CodexVisual%'
         """
         return try readFromLogs(databasePath: databasePath, schema: schema, whereClause: exactEventClause, limit: 100)
@@ -1359,7 +1362,8 @@ final class QuotaReader: @unchecked Sendable {
 
     func diagnostics() -> String {
         var lines = [
-            "CodexVisual diagnostics",
+            "Codot diagnostics",
+            "Codot signature match: \(Installation.matchesRunningApp(Bundle.main.bundleURL))",
             "Home: \(NSHomeDirectory())",
             "Sessions: \(sessionsDirectory.path)",
             "Sessions exists: \(FileManager.default.fileExists(atPath: sessionsDirectory.path))",
@@ -1410,7 +1414,6 @@ final class QuotaReader: @unchecked Sendable {
 
         lines.append("Cache: \(cacheURL.path)")
         lines.append("Cache exists: \(FileManager.default.fileExists(atPath: cacheURL.path))")
-        lines.append("Legacy cache: \(legacyCacheURL.path)")
         lines.append("Legacy cache exists: \(FileManager.default.fileExists(atPath: legacyCacheURL.path))")
         return lines.joined(separator: "\n")
     }
@@ -1420,7 +1423,7 @@ final class QuotaReader: @unchecked Sendable {
             return URL(fileURLWithPath: directory).appendingPathComponent("latest-rate-limit.json")
         }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return support.appendingPathComponent("CodexVisual/latest-rate-limit.json")
+        return support.appendingPathComponent("Codot/latest-rate-limit.json")
     }
 
     private var legacyCacheURL: URL {
@@ -1428,7 +1431,7 @@ final class QuotaReader: @unchecked Sendable {
             return URL(fileURLWithPath: directory).appendingPathComponent("legacy-rate-limit.json")
         }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return support.appendingPathComponent("CodexQuotaBar/latest-rate-limit.json")
+        return support.appendingPathComponent("CodexVisual/latest-rate-limit.json")
     }
 
     private func saveCache(snapshot: QuotaSnapshot) {
@@ -2336,7 +2339,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         list.option(rename + "…") { [weak self] in
             guard let self else { return }
             let alert = NSAlert()
-            alert.messageText = rename + " · " + service.rawValue
+            alert.messageText = "Codot · " + rename + " · " + service.rawValue
             let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
             field.stringValue = self.settings.names[service] ?? ""
             field.placeholderString = service.rawValue
@@ -2433,7 +2436,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func checkForUpdates(_ sender: Any?) {
-        NSWorkspace.shared.open(URL(string: "https://github.com/sunfhs/codex-usage-compact/releases/latest")!)
+        NSWorkspace.shared.open(URL(string: "https://github.com/sunfhs/codot/releases/latest")!)
     }
 
     @objc private func uninstall(_ sender: Any?) {
@@ -2448,8 +2451,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
 
-        launchUninstaller()
-        NSApp.terminate(nil)
+        do {
+            try Installation.uninstall()
+            let notice = Process()
+            notice.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            notice.arguments = ["-e", "display notification \"\(AppStrings.uninstallDone)\" with title \"Codot\""]
+            try? notice.run()
+            if notice.isRunning { notice.waitUntilExit() }
+            NSApp.terminate(nil)
+        } catch {
+            let failure = NSAlert()
+            failure.messageText = AppStrings.text("Codot 未能完成卸载", "Codot could not finish uninstalling", "Codot のアンインストールを完了できませんでした")
+            failure.informativeText = AppStrings.text("请检查安装位置、启动项归属和访问权限。", "Check the installation path, login item and permissions.", "インストール先、ログイン項目とアクセス権を確認してください。")
+            failure.runModal()
+        }
     }
 
     @objc private func selectRefreshMode(_ sender: NSMenuItem) {
@@ -2491,46 +2506,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         group.currentColor = color
         updateMenuBarTextColorMenuState()
         updateStatusButton()
-    }
-
-    private func launchUninstaller() {
-        let scriptURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("uninstall-codexvisual-\(UUID().uuidString).sh")
-        let script = """
-        #!/bin/zsh
-        /bin/sleep 1
-        /usr/bin/pkill -x "CodexVisual" 2>/dev/null || true
-        /usr/bin/pkill -x "CodexQuotaBar" 2>/dev/null || true
-        /bin/rm -rf "$HOME/Applications/CodexVisual.app"
-        /bin/rm -rf "$HOME/Applications/CodexQuotaBar.app"
-        /bin/rm -rf "$HOME/Applications/Codex Visual.app"
-        /bin/rm -rf "$HOME/Library/Application Support/CodexVisual"
-        /bin/rm -rf "$HOME/Library/Application Support/CodexQuotaBar"
-        /bin/rm -rf "$HOME/Library/Caches/com.orangeshushu.CodexVisual"
-        /bin/rm -rf "$HOME/Library/Caches/CodexVisual"
-        /bin/rm -f "$HOME/Library/Preferences/com.orangeshushu.CodexVisual.plist"
-        /bin/rm -rf "$HOME/Library/HTTPStorages/com.orangeshushu.CodexVisual"
-        /bin/rm -rf "$HOME/Library/WebKit/com.orangeshushu.CodexVisual"
-        /bin/rm -rf "$HOME/Library/Containers/com.orangeshushu.CodexVisual"
-        /bin/rm -rf "/Applications/CodexVisual.app" 2>/dev/null || true
-        /bin/rm -rf "/Applications/CodexQuotaBar.app" 2>/dev/null || true
-        /bin/rm -rf "/Applications/Codex Visual.app" 2>/dev/null || true
-        /usr/bin/osascript -e 'display notification "\(AppStrings.uninstallDone)" with title "CodexVisual"' 2>/dev/null || true
-        /bin/rm -f "$0"
-        """
-
-        do {
-            try script.write(to: scriptURL, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
-
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-            process.arguments = [scriptURL.path]
-            try process.run()
-        } catch {
-            let alert = NSAlert(error: error)
-            alert.runModal()
-        }
     }
 
     func render() {
@@ -2591,7 +2566,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let detail = states[service]?.failure?.reason(service) ?? snapshot.map {
             $0.source.title + " · " + timeFormatter.string(from: $0.logDate)
         } ?? "—"
-        button.toolTip = settings.name(service) + " · " + settings.direction + "  " + text + "\n" + detail
+        button.toolTip = "Codot · " + settings.name(service) + " · " + settings.direction + "  " + text + "\n" + detail
         button.setAccessibilityLabel(button.toolTip)
         let scale = CGFloat(settings.scale) / 100
         let darkNumbers = settings.dark && MenuBarDisplayMode.current == .numbers
@@ -2679,6 +2654,7 @@ if CommandLine.arguments.contains("--diagnostics") {
         exit(1)
     }
 } else {
+    Installation.migrate()
     let app = NSApplication.shared
     let delegate = AppDelegate()
     app.delegate = delegate

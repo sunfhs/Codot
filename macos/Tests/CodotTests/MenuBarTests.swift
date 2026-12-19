@@ -296,3 +296,50 @@ func testDesktopHistory() throws {
     print("Claude Desktop history tests passed.")
 }
 try testDesktopHistory()
+
+func testBrandAndOwnership() throws {
+    let domain = "codot.test." + UUID().uuidString
+    let prefs = UserDefaults(suiteName: domain)!
+    defer { prefs.removePersistentDomain(forName: domain) }
+    prefs.set("ja", forKey: LanguageMode.defaultsKey)
+    Installation.migrate(prefs, legacy: ["languageMode": "en", "refreshMode": "manual",
+        "menuBarTextColor.bar": "blue", "unrelated": true, PanelSettings.key: Data([1])])
+    precondition(prefs.string(forKey: "languageMode") == "ja")
+    precondition(prefs.string(forKey: "refreshMode") == "manual")
+    precondition(prefs.string(forKey: "menuBarTextColor.bar") == "blue")
+    precondition(prefs.object(forKey: "unrelated") == nil && prefs.data(forKey: PanelSettings.key) == Data([1]))
+    prefs.removeObject(forKey: "refreshMode")
+    Installation.migrate(prefs, legacy: ["refreshMode": "manual"])
+    precondition(prefs.object(forKey: "refreshMode") == nil)
+
+    let original = LanguageMode.current
+    defer { LanguageMode.current = original }
+    for language in [LanguageMode.chinese, .english, .japanese] {
+        LanguageMode.current = language
+        for text in [AppStrings.controlWindowTitle, AppStrings.quit, AppStrings.uninstall, AppStrings.uninstallTitle,
+                     AppStrings.uninstallMessage, AppStrings.uninstallDone] {
+            precondition(text.contains("Codot") && !text.contains("Codex") && !text.contains("额度可视化"))
+        }
+    }
+    let files = FileManager.default
+    let root = files.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+    try files.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: root) }
+    let template = URL(fileURLWithPath: "Resources/com.sunfhs.Codot.plist")
+    let agent = root.appendingPathComponent(template.lastPathComponent)
+    try files.copyItem(at: template, to: agent)
+    precondition(Installation.ownsAgent(agent, template: template))
+    try Data("independent".utf8).write(to: agent)
+    precondition(!Installation.ownsAgent(agent, template: template))
+    try files.removeItem(at: agent)
+    try files.createSymbolicLink(at: agent, withDestinationURL: template)
+    precondition(!Installation.ownsAgent(agent, template: template))
+    let app = root.appendingPathComponent("Codot.app")
+    try files.copyItem(at: URL(fileURLWithPath: "build/Codot.app"), to: app)
+    precondition(!Installation.matchesRunningApp(app), "Another executable must not uninstall Codot")
+    for name in ["CodexVisual.app", "CodexQuotaBar.app", "Codex Visual.app"] {
+        precondition(!Installation.matchesRunningApp(root.appendingPathComponent(name)))
+    }
+    print("Codot localization, migration and ownership checks passed.")
+}
+try testBrandAndOwnership()

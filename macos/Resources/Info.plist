@@ -7,23 +7,23 @@
     <key>CFBundleLocalizations</key>
     <array><string>zh-Hans</string><string>ja</string><string>en</string></array>
     <key>CFBundleExecutable</key>
-    <string>CodexVisual</string>
+    <string>Codot</string>
     <key>CFBundleIdentifier</key>
-    <string>com.orangeshushu.CodexVisual</string>
+    <string>com.sunfhs.Codot</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>CodexVisual</string>
+    <string>Codot</string>
     <key>CFBundleDisplayName</key>
-    <string>CodexVisual</string>
+    <string>Codot</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.0.1</string>
+    <string>2.0.2</string>
     <key>CFBundleVersion</key>
-    <string>201</string>
+    <string>202</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>

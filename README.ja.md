@@ -35,7 +35,7 @@
 | Apple Silicon Mac、macOS 13以降 | [Mac · Apple Silicon 版](https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-arm64.zip) | 展開後 `Install.command` をダブルクリック |
 | Intel Mac、macOS 13以降 | [Mac · Intel 版](https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-x64.zip) | 展開後 `Install.command` をダブルクリック |
 
-先に同じパソコンの Codex / ChatGPT でログインしてください。インストーラーはログイン時の自動起動を設定します。Windows は現在のユーザーのフォルダーに、Mac は `~/Applications/CodexVisual.app` にインストールします。Mac の既存設定は引き継ぎ、旧アプリは `~/Applications/CodexVisual-backups/` に保存します。古い `/Applications` のアプリを権限の関係で移動できない場合は、Finder でバックアップしてから移動してください。
+現在の Mac 版は `Install Codot.command` で `/Applications/Codot.app` にインストールします。初回起動時に設定を引き継ぎます。アンインストールの対象はこのアプリと確認済みのログイン項目のみです。上記リンクは旧公開版です。
 
 SHA-256 チェックサムを同梱しています。Windows 版は未署名です。Mac 版は ad-hoc 署名で、Developer ID による公証はありません。初回起動が制限される場合は、下記の方法でローカルビルドできます。Gatekeeper の無効化は不要です。
 
@@ -84,4 +84,4 @@ GitHub Actions で Windows、Apple Silicon、Intel をそれぞれビルド・�
 
 `src/` は Windows の Rust/Win32 アプリ、`macos/` は Swift/AppKit アプリです。各プラットフォームのネイティブ UI と取得処理を保持しています。Windows はローカルの Codex ログイン情報を使って公式サービスを読み取り、Mac はローカルの `codex app-server` とログを使います。ログイン情報・キャッシュ・会話履歴は公開しません。診断結果にはローカルパスが含まれる場合があるため、共有前に確認してください。
 
-Windows の原作は [upstream-ray/codex-usage-monitor](https://github.com/upstream-ray/codex-usage-monitor)、Mac の原作は [orangeshushu/CodexVisual](https://github.com/orangeshushu/CodexVisual) です。Mac には sunfhs のメニューバー調整を統合しました。旧 Mac リポジトリは履歴のバックアップとして保持しています。出典とライセンスの適用範囲は [NOTICE.md](NOTICE.md)、原作の説明は [macos/README.upstream.md](macos/README.upstream.md) を参照してください。OpenAI とは関係のないコミュニティプロジェクトです。
+Windows の原作は [upstream-ray/codex-usage-monitor](https://github.com/upstream-ray/codex-usage-monitor)、Mac の原作は [orangeshushu](NOTICE.md) です。Mac には sunfhs のメニューバー調整を統合しました。旧 Mac リポジトリは履歴のバックアップとして保持しています。出典とライセンスの適用範囲は [NOTICE.md](NOTICE.md)、原作の説明は [macos/README.upstream.md](macos/README.upstream.md) を参照してください。OpenAI とは関係のないコミュニティプロジェクトです。
