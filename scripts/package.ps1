@@ -25,6 +25,12 @@ $Digest = (Get-FileHash -LiteralPath (Join-Path $DistDirectory 'codex-usage.exe'
 foreach ($Helper in @('install.ps1', 'uninstall.ps1', 'install.cmd')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $Helper) -Destination $DistDirectory -Force
 }
+# Bind the local installer to this build even when the PE lacks ProductVersion.
+if ($PackageVersion -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?$') { throw 'Invalid package version.' }
+$Launcher = Join-Path $DistDirectory 'install.cmd'
+$Command = Get-Content -LiteralPath $Launcher -Raw
+$Command = $Command.Replace('"%APP_SHA256%"', ('"%APP_SHA256%" -Version "' + $PackageVersion + '"'))
+[IO.File]::WriteAllText($Launcher, $Command, [Text.Encoding]::ASCII)
 foreach ($Asset in @('codex-usage.exe', 'codex-usage.exe.sha256', 'install.ps1', 'uninstall.ps1', 'install.cmd')) {
     Copy-Item -LiteralPath (Join-Path $DistDirectory $Asset) -Destination $BundleDirectory -Force
 }

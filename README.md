@@ -1,3 +1,7 @@
+> **Codot-private · Start here** — [Mac / Windows 开发交接](docs/HANDOFF.zh-CN.md) · [版本与校验值](docs/versions.json) · [Windows 使用说明](docs/windows-beta.zh-CN.md)
+>
+> Windows **2.0.0-beta.11** · Mac **1.1.0 (110)**. The public release links below are historical. Build the private source locally.
+
 <p align="center">
   <img src=".github/codex-usage-icon.png" width="112" height="112" alt="Codot app icon">
 </p>
