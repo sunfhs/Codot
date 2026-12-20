@@ -2231,6 +2231,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private var lastTick = Date()
+    private func updateClaudeDesktop(ticket: Int, missing: ServiceError) async {
+        let sample = await Task.detached(priority: .utility) { try? ClaudeDesktop.read() }.value
+        guard states[.claude]?.generation == ticket, states[.claude]?.busy == false else { return }
+        if states[.claude]?.updateDesktop(sample, automatic: RefreshMode.current != .manual, missing: missing) == true {
+            render()
+        }
+    }
+
     private func checkClaude() {
         guard settings.enabled.contains(.claude), !checking, states[.claude]?.busy == false, let ticket = states[.claude]?.generation else { return }
         checking = true
@@ -2242,22 +2250,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }.value
             guard let self else { return }
             defer { self.checking = false }
-            guard self.states[.claude]?.generation == ticket else { return }
+            guard self.states[.claude]?.generation == ticket, self.states[.claude]?.busy == false else { return }
             switch result {
             case .failure(.login), .failure(.denied):
-                let denied: Bool
-                if case .failure(.denied) = result { denied = true } else { denied = false }
-                if self.grantMarker != nil {
-                    self.grantMarker = nil
-                    self.states[.claude]?.invalidate()
-                    self.render()
-                }
-                guard self.states[.claude]?.busy == false, let current = self.states[.claude]?.generation else { return }
-                let sample = await Task.detached(priority: .utility) { try? ClaudeDesktop.read() }.value
-                guard self.states[.claude]?.generation == current, self.states[.claude]?.busy == false else { return }
-                if self.states[.claude]?.updateDesktop(sample, automatic: RefreshMode.current != .manual, denied: denied) == true {
-                    self.render()
-                }
+                self.grantMarker = nil
+                let missing: ServiceError
+                if case .failure(.denied) = result { missing = .denied } else { missing = .noDesktop }
+                await self.updateClaudeDesktop(ticket: ticket, missing: missing)
             case .failure(let reason):
                 if self.grantMarker != nil || self.states[.claude]?.snapshot != nil {
                     self.grantMarker = nil
@@ -2267,9 +2266,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 }
             case .success(let grant):
                 let value = grant.expiry
-                let changed = self.grantMarker != grant.marker && (self.grantMarker != nil || self.states[.claude]?.failure != nil || self.states[.claude]?.snapshot?.source == .claudeDesktop)
-                self.grantMarker = grant.marker
                 if value > Date().timeIntervalSince1970 * 1000 {
+                    let changed = self.grantMarker != grant.marker &&
+                        (self.grantMarker != nil || self.states[.claude]?.snapshot?.source == .claudeDesktop ||
+                         self.states[.claude]?.failure == .noDesktop)
+                    self.grantMarker = grant.marker
+                    self.renewal = Renewal()
                     if changed || self.states[.claude]?.failure?.needsLogin == true {
                         self.states[.claude]?.invalidate()
                         self.render()
@@ -2277,21 +2279,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     }
                     return
                 }
-                if self.states[.claude]?.snapshot != nil {
-                    self.states[.claude]?.invalidate()
-                    self.states[.claude]?.failure = .expired
+                self.grantMarker = nil
+                let missing: ServiceError = self.states[.claude]?.failure == .missingCLI ? .missingCLI : .expired
+                await self.updateClaudeDesktop(ticket: ticket, missing: missing)
+                guard due, self.states[.claude]?.generation == ticket, self.states[.claude]?.busy == false else { return }
+                let advanced = await Task.detached(priority: .utility) { try? Renewal.attempt(before: value) }.value
+                guard self.states[.claude]?.generation == ticket else { return }
+                self.renewal.record(advanced: advanced == true, now: Date())
+                if advanced == nil && self.states[.claude]?.snapshot == nil && self.states[.claude]?.busy == false {
+                    self.states[.claude]?.failure = .missingCLI
                     self.render()
                 }
-                guard due, let current = self.states[.claude]?.generation else { return }
-                let advanced = await Task.detached(priority: .utility) { try? Renewal.attempt(before: value) }.value
-                guard self.states[.claude]?.generation == current else { return }
-                self.renewal.record(advanced: advanced == true, now: Date())
-                if advanced == true {
-                    self.grantMarker = nil
+                if advanced == true && self.states[.claude]?.busy == false {
                     self.request(.claude, manual: true)
-                } else {
-                    self.states[.claude]?.failure = advanced == nil ? .missingCLI : .expired
-                    self.render()
                 }
             }
         }

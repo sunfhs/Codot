@@ -42,7 +42,7 @@ struct PanelSettings: Codable, Equatable {
     }
 }
 
-enum ServiceError: Error, Sendable {
+enum ServiceError: Error, Sendable, Equatable {
     case antiOffline, antiUnavailable
     case noDesktop, login, unavailable, denied, expired, missingCLI, limited(TimeInterval)
     var needsLogin: Bool {
@@ -63,7 +63,7 @@ enum ServiceError: Error, Sendable {
             ? t("请在 Claude Code 登录", "Sign in to Claude Code", "Claude Code にログインしてください")
             : t("请检查 Codex 登录", "Check Codex login", "Codex のログインを確認")
         case .denied: return t("请点「立即刷新」授权钥匙串", "Choose Refresh Now to allow Keychain access", "「今すぐ更新」でキーチェーンを許可")
-        case .expired: return t("授权已过期，请检查 Claude Code", "Expired. Check Claude Code", "期限切れ。Claude Code を確認")
+        case .expired: return t("请打开 Claude Code 或在 Claude 桌面版打开用量页", "Open Claude Code or Usage in Claude Desktop", "Claude Code または Claude の使用状況を開いてください")
         case .missingCLI: return t("找不到已签名的 CLI", "Signed CLI missing", "署名済み CLI がありません")
         case .limited: return t("限流，稍后重试", "Rate limited", "レート制限")
         case .unavailable: return t("暂时无法读取额度", "Usage unavailable", "利用状況を取得できません")
@@ -90,17 +90,16 @@ struct PollState {
         return snapshot?.source == .claudeDesktop
     }
 
-    mutating func updateDesktop(_ sample: QuotaSnapshot?, automatic: Bool, denied: Bool = false) -> Bool {
+    mutating func updateDesktop(_ sample: QuotaSnapshot?, automatic: Bool, missing: ServiceError = .noDesktop) -> Bool {
         if let sample {
             if snapshot?.source == .claudeDesktop && snapshot?.logDate == sample.logDate { return false }
             guard automatic || snapshot != nil else { return false }
             snapshot = automatic ? sample : nil
             failure = nil
         } else {
-            if denied, case .denied = failure { return false }
-            if !denied, case .noDesktop = failure { return false }
+            if snapshot == nil && failure == missing { return false }
             snapshot = nil
-            failure = denied ? .denied : .noDesktop
+            failure = missing
         }
         return true
     }
@@ -153,7 +152,7 @@ struct ClaudeProvider: UsageProvider {
     struct Grant: Equatable {
         let token: String
         let expiry: Double
-        var marker: Int { token.hashValue }
+        var marker: Int { token.hashValue ^ expiry.hashValue }
     }
 
     // Classic macOS keychain ACL prompts can ignore LAContext. Serialize the
@@ -190,8 +189,8 @@ struct ClaudeProvider: UsageProvider {
 
     func read(manual: Bool, authorize: Bool) async throws -> QuotaSnapshot {
         do { return try await online(authorize: authorize) }
-        catch ServiceError.denied {
-            guard let sample = try? ClaudeDesktop.read() else { throw ServiceError.denied }
+        catch let error as ServiceError where error == .denied || error == .expired {
+            guard let sample = try? ClaudeDesktop.read() else { throw error }
             return sample
         }
     }
@@ -216,6 +215,8 @@ struct ClaudeProvider: UsageProvider {
         guard try Self.grant() == before, ![401, 403].contains(http.statusCode) else { throw ServiceError.login }
         guard http.statusCode == 200, let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               var snapshot = Self.parse(json) else { throw ServiceError.unavailable }
+        UserDefaults.standard.set(["sample_unix": snapshot.logDate.timeIntervalSince1970,
+                                   "expiry_ms": before.expiry], forKey: "codot.lastClaudeOnline")
         snapshot.grantMarker = before.marker
         return snapshot
     }
@@ -314,26 +315,50 @@ struct Renewal {
         return nil
     }
 
-    static func attempt(before: Double) throws -> Bool {
-        guard let (url, version) = signedCLI() else { throw ServiceError.missingCLI }
-        guard try ClaudeProvider.grant().expiry == before, before <= Date().timeIntervalSince1970 * 1000 else { return false }
+    // Start the signed CLI with an empty terminal. Never send keystrokes or
+    // prompts, and discard all output. "auth status" alone can return success
+    // with an expired grant. Only the Keychain expiry establishes renewal.
+    static func startClient(_ url: URL) throws {
+        var master: Int32 = -1
+        var slave: Int32 = -1
+        var size = winsize(ws_row: 40, ws_col: 120, ws_xpixel: 0, ws_ypixel: 0)
+        guard openpty(&master, &slave, nil, nil, &size) == 0 else { throw ServiceError.unavailable }
+        let terminal = FileHandle(fileDescriptor: slave, closeOnDealloc: true)
+        let output = FileHandle(fileDescriptor: master, closeOnDealloc: true)
+        defer { try? terminal.close(); try? output.close() }
         let process = Process()
         process.executableURL = url
-        process.arguments = ["auth", "status", "--text"]
+        process.arguments = ["--safe-mode", "--no-chrome", "--strict-mcp-config"]
         process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
+        process.standardInput = terminal
+        process.standardOutput = terminal
+        process.standardError = terminal
+        output.readabilityHandler = { handle in _ = handle.availableData }
+        defer { output.readabilityHandler = nil }
         let done = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in done.signal() }
         try process.run()
-        let completed = done.wait(timeout: .now() + 30) == .success
-        if !completed && process.isRunning { process.terminate() }
+        if done.wait(timeout: .now() + 12) == .timedOut && process.isRunning {
+            process.terminate()
+            if done.wait(timeout: .now() + 2) == .timedOut && process.isRunning {
+                kill(process.processIdentifier, SIGKILL)
+            }
+        }
+    }
+
+    static func advanced(before: Double, after: Double, now: Date) -> Bool {
+        after > before && after > now.timeIntervalSince1970 * 1000
+    }
+
+    static func attempt(before: Double) throws -> Bool {
+        guard let (url, version) = signedCLI() else { throw ServiceError.missingCLI }
+        guard try ClaudeProvider.grant().expiry == before, before <= Date().timeIntervalSince1970 * 1000 else { return false }
+        try startClient(url)
         let after = (try? ClaudeProvider.grant().expiry) ?? 0
-        let advanced = after > before && after > Date().timeIntervalSince1970 * 1000
+        let renewed = advanced(before: before, after: after, now: Date())
         UserDefaults.standard.set(["attempt_unix": Date().timeIntervalSince1970, "cli_version": version,
-            "before_expiry_ms": before, "after_expiry_ms": after, "expiry_advanced": advanced,
-            "command_ok": completed && process.terminationStatus == 0] as [String: Any], forKey: "codot.lastRenewal")
-        return advanced
+            "before_expiry_ms": before, "after_expiry_ms": after, "expiry_advanced": renewed,
+            "method": "safe-mode"] as [String: Any], forKey: "codot.lastRenewal")
+        return renewed
     }
 }
