@@ -30,3 +30,36 @@ fn quota_polling_is_read_only() {
         }
     }
 }
+
+#[test]
+fn renewal_uses_only_noninteractive_auth_status() {
+    let code = include_str!("../src/claude_auth.rs");
+    assert_eq!(code.matches("Command::new").count(), 1);
+    assert!(code.contains(r#".args(["auth", "status", "--text"])"#));
+    assert!(
+        code.contains("& $env:CODOT_VERIFIED_CLI auth status --text *> $null; exit $LASTEXITCODE")
+    );
+    assert!(!code.contains(".arg("));
+    for prohibited in [
+        "auth login",
+        "auth logout",
+        "refresh_token",
+        "access_token",
+        "https://",
+        "claude -p",
+    ] {
+        assert!(!code.contains(prohibited));
+    }
+}
+
+#[test]
+fn antigravity_is_local_only_and_taskbar_hover_is_off() {
+    let local = include_str!("../src/anti_local.rs");
+    assert!(local.contains("://127.0.0.1:"));
+    assert!(local.contains(".try_proxy_from_env(false)"));
+    assert!(local.contains(".redirects(0)"));
+    assert!(!local.contains("oauth"));
+    assert!(!include_str!("../src/poller.rs").contains("desktop::read(2)"));
+    assert!(!include_str!("../src/window.rs").contains("quota_tooltip"));
+    assert!(!include_str!("../src/tray_icon.rs").contains("NIF_TIP"));
+}

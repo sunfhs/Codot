@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod anti_local;
+mod claude_auth;
 mod desktop;
 mod diagnose;
 mod localization;
@@ -12,7 +13,6 @@ mod provider_icons;
 mod provider_poll;
 mod quota_refresh;
 mod quota_text;
-mod quota_tooltip;
 mod recovery_events;
 mod retry_after;
 mod settings_store;

@@ -1,28 +1,19 @@
 # Codot · macOS
 
-[中文](../README.zh-CN.md) · [English](../README.md) · [日本語](../README.ja.md) · [安装与卸载](INSTALLATION.md)
+## 中文
 
-## 菜单栏与展开面板
+解压后双击 `Install Codot.command`。Codot 安装到 `/Applications/Codot.app` 并在登录时启动。首次运行会迁移已有的语言、刷新频率、菜单栏外观和服务设置。请先退出旧版。安装程序不会替你清理其他应用。
 
-**公开版 v1.1.0** 在菜单栏常驻两行 Codex 额度。上排显示 5 小时剩余额度和重置时间，下排显示周剩余额度和重置日期。单击可调整语言、刷新间隔和显示样式。
+单击菜单栏查看用量，在「服务」中选择常驻项。要卸载，请在菜单中选择「卸载 Codot」。确认后，Codot 会把本应用和匹配的登录启动项移到废纸篓。偏好、缓存和服务登录信息会保留。
 
-![公开版 Mac 菜单栏](../docs/images/macos-menu-bar.png)
+## English
 
-**2.0.5 预览** 可以在「服务」中选择 GPT、Claude 和 Antigravity，用图钉切换常驻服务。点服务名称旁的手柄拖动排序。菜单栏空间不足时，可以减小宽度或切换到进度条。
+Extract the archive and double-click `Install Codot.command`. Codot installs in `/Applications/Codot.app` and starts at login. Quit the previous version first. Codot imports existing language, refresh, appearance and service preferences on first launch. Other apps are left in place.
 
-<a href="../docs/images/codot-macos.png"><img src="../docs/images/codot-macos.png" width="330" alt="Codot 2.0.5 在 Mac 上显示三个服务的剩余额度"></a>
+Click the menu bar to view usage and select a pinned service under Services. Choose **Uninstall Codot** and confirm to move this app and its matching login item to the Trash. Preferences, caches and service logins are preserved.
 
-[面板操作](../docs/design.md) · [为什么 Claude 有时显示快照](../docs/implementation.md)
+## 日本語
 
-## 编译公开分支
+旧版を終了し、展開したフォルダで `Install Codot.command` をダブルクリックします。Codot は `/Applications/Codot.app` にインストールされ、ログイン時に起動します。初回起動時に言語、更新間隔、外観、サービスの設定を引き継ぎます。他のアプリには変更を加えません。
 
-需要 macOS 13 或更高版本，以及带 Swift 6 的 Xcode Command Line Tools。在仓库根目录执行以下命令。公开分支沿用 1.x 的程序名，构建产物为 `macos/build/CodexVisual.app`，与上方预览有差异。
-
-```sh
-cd macos
-bash scripts/build_app.sh
-bash scripts/test_quota_reader.sh
-bash scripts/test_menubar.sh
-```
-
-[Swift 入口](Sources/CodexVisual/main.swift) · [构建脚本](scripts/build_app.sh) · [安装脚本](scripts/install.command) · [上游原始说明](README.upstream.md) · [许可范围](../NOTICE.md)
+メニューバーをクリックして利用状況を確認し、「サービス」で表示を固定できます。「Codot をアンインストール」を選んで確認すると、このアプリと対応するログイン項目がゴミ箱に移ります。設定、キャッシュ、各サービスのログイン情報は残ります。

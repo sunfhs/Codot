@@ -103,6 +103,23 @@ pub fn execute(
     }
 }
 
+// Called on the provider worker, including while the auth watcher has
+// suspended network requests. A changed file invalidates the old generation
+// in complete_provider_poll; only its successor may fetch account data.
+pub fn run_job(job: &Job) -> Attempt {
+    if job.id == 0 && crate::claude_auth::renew_if_needed() {
+        return Attempt {
+            result: None,
+            auth: None,
+        };
+    }
+    execute(
+        job,
+        || crate::poller::poll_provider(job.id),
+        crate::poller::credential_watch_snapshot,
+    )
+}
+
 /// Run planned jobs off the caller thread and publish each result as it arrives.
 pub fn launch(
     jobs: Vec<Job>,
@@ -235,6 +252,11 @@ impl Monitor {
             }
         }
         if !owns_request || !s.enabled || s.generation != job.generation {
+            if owns_request && job.id == 2 {
+                let deadline = now + Duration::from_secs(60);
+                s.due = s.due.max(deadline);
+                s.retry_not_before = Some(deadline);
+            }
             return Completion {
                 accepted: false,
                 successful: false,
@@ -253,11 +275,6 @@ impl Monitor {
                 {
                     if job.id == 0 {
                         data.merge_desktop(old, wall);
-                    } else if job.id >= 2
-                        && old.weekly.percentage == data.weekly.percentage
-                    {
-                        data.observed_at = old.observed_at;
-                        data.weekly.resets_at = old.weekly.resets_at;
                     }
                 }
                 successful = true;
@@ -280,12 +297,15 @@ impl Monitor {
                 if job.id == 0 && data.observed_at.is_none() {
                     s.interval_ms = s.interval_ms.max(300_000);
                 }
+                if job.id == 2 {
+                    s.interval_ms = s.interval_ms.max(60_000);
+                }
                 s.history.record_success(wall, s.interval_ms);
                 s.data = Some(data);
             }
             Some(Err(error)) => {
                 notify_auth = is_auth(error) && (s.error != Some(error) || job.forced);
-                if is_auth(error) {
+                if is_auth(error) || job.id == 2 {
                     s.data = None;
                     s.history = History::default();
                 }
@@ -317,8 +337,13 @@ impl Monitor {
                 s.interval_ms = base;
             }
         }
-        if job.id >= 2 && s.error == Some(PollError::RequestFailed) && s.retries == 1 {
-            s.interval_ms = 6_000;
+        if job.id == 2 {
+            s.retry_not_before = Some(
+                s.retry_not_before
+                    .unwrap_or(now)
+                    .max(now + Duration::from_secs(60)),
+            );
+            s.interval_ms = s.interval_ms.max(60_000);
         }
         s.due = if s.forced {
             s.retry_not_before.map_or(now, |deadline| deadline.max(now))
@@ -342,6 +367,9 @@ impl Monitor {
             }
             if id == 0 && s.data.as_ref().is_none_or(|d| d.observed_at.is_none()) {
                 s.interval_ms = s.interval_ms.max(300_000);
+            }
+            if id == 2 {
+                s.interval_ms = s.interval_ms.max(60_000);
             }
             s.history.expected_interval_ms = s.interval_ms;
             if !s.forced {
@@ -705,6 +733,52 @@ mod tests {
         let attempt = execute(j, || result, |_| vec!["credential-v1".into()]);
         m.finish(j, attempt, now, wall, 900_000, true)
     }
+    #[test]
+    fn local_hub_cooldown_disconnect_and_recovery() {
+        let start = Instant::now();
+        let wall = SystemTime::now();
+        let mut m = Monitor::new([false, false, true], start);
+        for (minute, ok) in [true, false, true].into_iter().enumerate() {
+            let now = start + Duration::from_secs(60 * minute as u64);
+            let j = m.plan(now).pop().unwrap();
+            let a = execute(
+                &j,
+                || {
+                    if ok {
+                        Ok(usage(20.))
+                    } else {
+                        Err(PollError::RequestFailed)
+                    }
+                },
+                |_| vec![],
+            );
+            m.finish(&j, a, now, wall, 5000, true);
+            assert_eq!(m.services[2].data.is_some(), ok);
+            m.reconfigure(5000, true, now, wall);
+            m.force(now, false);
+            assert!(m.plan(now + Duration::from_secs(59)).is_empty());
+        }
+    }
+    #[test]
+    fn credential_rotation_schedules_one_immediate_replacement() {
+        let now = Instant::now();
+        let wall = SystemTime::now();
+        let mut monitor = Monitor::new([true, false, false], now);
+        let pending = monitor.plan(now).remove(0);
+        monitor.invalidate(0, now);
+        let rotated = Attempt {
+            result: None,
+            auth: None,
+        };
+        let done = monitor.finish(&pending, rotated, now, wall, 300_000, true);
+        assert!(!done.accepted && !done.notify_auth);
+        let jobs = monitor.plan(now);
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].id, 0);
+        assert!(complete(&mut monitor, &jobs[0], Ok(usage(20.)), now, wall).successful);
+        assert!(monitor.plan(now).is_empty());
+    }
+
     #[test]
     fn claude_background_poll_is_due_without_opening_the_panel() {
         let start = Instant::now();

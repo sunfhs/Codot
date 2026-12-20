@@ -2,10 +2,10 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-APP_DIR="$ROOT_DIR/build/CodexVisual.app"
+APP_DIR="$ROOT_DIR/build/Codot.app"
 CODE_SIGN_IDENTITY="${CODE_SIGN_IDENTITY:--}"
 CODE_SIGN_KEYCHAIN="${CODE_SIGN_KEYCHAIN:-}"
-ENTITLEMENTS_PATH="${ENTITLEMENTS_PATH:-$ROOT_DIR/Resources/CodexVisual.entitlements}"
+ENTITLEMENTS_PATH="${ENTITLEMENTS_PATH:-$ROOT_DIR/Resources/Codot.entitlements}"
 CODE_SIGN_TIMESTAMP="${CODE_SIGN_TIMESTAMP:---timestamp}"
 
 cd "$ROOT_DIR"
@@ -19,13 +19,16 @@ swift build \
   --scratch-path "$ROOT_DIR/.build" \
   --manifest-cache local \
   -c release \
-  --product CodexVisual
+  --product Codot
 
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
-cp "$ROOT_DIR/.build/release/CodexVisual" "$APP_DIR/Contents/MacOS/CodexVisual"
+cp "$ROOT_DIR/.build/release/Codot" "$APP_DIR/Contents/MacOS/Codot"
 cp "$ROOT_DIR/Resources/Info.plist" "$APP_DIR/Contents/Info.plist"
 cp "$ROOT_DIR/Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
+
+cp "$ROOT_DIR/Resources/com.sunfhs.Codot.plist" "$APP_DIR/Contents/Resources/"
+xattr -d com.apple.FinderInfo "$APP_DIR" 2>/dev/null || true
 
 if [[ "$CODE_SIGN_IDENTITY" == "-" ]]; then
   /usr/bin/codesign --force --sign - "$APP_DIR" >/dev/null

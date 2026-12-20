@@ -3,16 +3,16 @@
 import PackageDescription
 
 let package = Package(
-    name: "CodexVisual",
+    name: "Codot",
     platforms: [
         .macOS(.v13)
     ],
     products: [
-        .executable(name: "CodexVisual", targets: ["CodexVisual"])
+        .executable(name: "Codot", targets: ["Codot"])
     ],
     targets: [
         .executableTarget(
-            name: "CodexVisual"
+            name: "Codot"
         )
     ]
 )

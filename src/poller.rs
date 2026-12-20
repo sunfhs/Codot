@@ -100,11 +100,13 @@ pub fn poll_provider(id: usize) -> Result<UsageData, PollError> {
     match id {
         0 => poll_claude_code(),
         1 => poll_codex(),
-        2 => crate::anti_local::read()
-            .or_else(|| crate::desktop::read(2))
-            .ok_or(PollError::RequestFailed),
+        2 => crate::anti_local::read().ok_or(PollError::RequestFailed),
         _ => Err(PollError::RequestFailed),
     }
+}
+
+pub(crate) fn claude_expiry() -> Option<i64> {
+    read_windows_credentials()?.expires_at
 }
 
 fn poll_claude_code() -> Result<UsageData, PollError> {

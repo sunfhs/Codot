@@ -22,11 +22,8 @@ unsafe extern "system" fn collect(h: HWND, ctx: LPARAM) -> BOOL {
         if ok.is_ok()
             && String::from_utf16_lossy(&buf[..len as usize])
                 .to_lowercase()
-                .ends_with(if *id == 0 {
-                    "\\claude.exe"
-                } else {
-                    "\\antigravity.exe"
-                })
+                .ends_with("\\claude.exe")
+            && *id == 0
         {
             let mut title = [0; 512];
             let n = GetWindowTextW(h, &mut title);
@@ -247,42 +244,6 @@ fn parse(id: usize, lines: &[String], now: SystemTime) -> Option<UsageData> {
                 data.weekly.percentage.map(|_| now),
             ];
         }
-        2 => {
-            let group = lines
-                .iter()
-                .position(|s| s == "Gemini 模型" || s == "Gemini models")?;
-            let after = &lines[group + 1..];
-            let weekly = after
-                .iter()
-                .take(5)
-                .position(|s| s == "剩余每周限制" || s == "Weekly limit remaining")?;
-            let tail = &after[weekly + 1..];
-            let remaining = tail
-                .iter()
-                .take(2)
-                .find_map(|s| s.strip_suffix('%').and_then(pct))?;
-            data.weekly.percentage = Some(100. - remaining);
-            if let Some(s) = tail.first().filter(|s| s.ends_with("后刷新")) {
-                let mut total = 0u64;
-                for pair in s.split_whitespace().collect::<Vec<_>>().windows(2) {
-                    if let Ok(n) = pair[0].parse::<u64>() {
-                        let scale = if pair[1].starts_with('天') {
-                            86400
-                        } else if pair[1].starts_with("小时") {
-                            3600
-                        } else if pair[1].starts_with("分钟") {
-                            60
-                        } else {
-                            0
-                        };
-                        total += n.min(10080) * scale;
-                    }
-                }
-                if (1..=604800).contains(&total) {
-                    data.weekly.resets_at = now.checked_add(Duration::from_secs(total));
-                }
-            }
-        }
         _ => return None,
     }
     Some(data)
@@ -332,18 +293,7 @@ mod tests {
     #[test]
     #[ignore]
     fn live_quota_probe() {
-        for id in [0, 2] {
-            println!("probe: {id} {:?}", read(id));
-        }
-    }
-    #[test]
-    fn weekly_remaining() {
-        let a = ["Gemini 模型", "剩余每周限制", "6 天 10 小时后刷新", "86%"].map(str::to_owned);
-        let t = SystemTime::now();
-        let d = parse(2, &a, t).unwrap();
-        assert_eq!(d.weekly.percentage, Some(14.));
-        assert_eq!(d.weekly.resets_at, Some(t + Duration::from_secs(554400)));
-        assert!(parse(2, &a[..3], t).is_none());
+        println!("probe: {:?}", read(0));
     }
     #[test]
     fn desktop_percent() {

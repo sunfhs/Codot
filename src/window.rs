@@ -31,7 +31,6 @@ use crate::provider_icons;
 use crate::provider_poll;
 use crate::quota_refresh;
 use crate::quota_text;
-use crate::quota_tooltip;
 use crate::recovery_events;
 use crate::settings_store;
 use crate::theme;
@@ -336,7 +335,7 @@ fn lock_state() -> MutexGuard<'static, Option<AppState>> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-const SETTINGS_DIR: &str = "CodexUsage";
+const SETTINGS_DIR: &str = "Codot";
 const LEGACY_SETTINGS_DIR: &str = "ClaudeCodeUsageMonitor";
 
 fn appdata_path(directory: &str) -> PathBuf {
@@ -349,7 +348,11 @@ fn settings_path() -> PathBuf {
 }
 
 fn legacy_settings_path() -> PathBuf {
-    let v1 = appdata_path(SETTINGS_DIR);
+    let v1 = appdata_path("CodexUsage");
+    let previous = v1.with_file_name("settings-v2.json");
+    if previous.exists() {
+        return previous;
+    }
     if v1.exists() {
         v1
     } else {
@@ -401,12 +404,12 @@ struct Appearance {
 
 impl Default for Appearance {
     fn default() -> Self {
-        Self::translucent_dark_taskbar()
+        Self::high_contrast_dark()
     }
 }
 
 impl Appearance {
-    fn translucent_dark_taskbar() -> Self {
+    fn high_contrast_dark() -> Self {
         Self {
             palette: Palette::HighContrastDark,
             bar_style: BarStyle::Continuous,
@@ -423,18 +426,16 @@ impl Appearance {
     }
 
     fn font_px(self) -> i32 {
-        match self.font_size {
+        let base = match self.font_size {
             FontSize::Standard => 12,
             FontSize::Large => 13,
-        }
+        };
+        base + i32::from(self.palette == Palette::HighContrastDark)
     }
 
     /// Physical row height; large text needs one more pixel of line height.
     fn row_height(self) -> i32 {
-        sc(match self.font_size {
-            FontSize::Standard => ROW_HEIGHT,
-            FontSize::Large => ROW_HEIGHT + 1,
-        })
+        sc(ROW_HEIGHT + self.font_px() - 12)
     }
 
     fn bar_height(self) -> i32 {
@@ -684,23 +685,6 @@ fn format_local_system_time(local: SYSTEMTIME) -> String {
     )
 }
 
-fn service_tooltip(
-    service: &str,
-    session_text: &str,
-    weekly_text: &str,
-    show_session_window: bool,
-    show_weekly_window: bool,
-) -> String {
-    let mut parts = Vec::new();
-    if show_session_window {
-        parts.push(format!("5h {session_text}"));
-    }
-    if show_weekly_window {
-        parts.push(format!("7d {weekly_text}"));
-    }
-    format!("{service}: {}", parts.join(" | "))
-}
-
 struct QuotaAlert {
     kind: tray_icon::TrayIconKind,
     title: String,
@@ -724,7 +708,7 @@ fn collect_low_quota_alerts(state: &mut AppState, data: &AppUsageData) -> Vec<Qu
                 state.language,
                 tray_icon::TrayIconKind::Claude,
                 "claude",
-                strings.claude_code_model,
+                state.prefs.alias(Service::Claude, flyout::name(Service::Claude)),
                 usage,
                 strings,
             );
@@ -739,7 +723,7 @@ fn collect_low_quota_alerts(state: &mut AppState, data: &AppUsageData) -> Vec<Qu
                 state.language,
                 tray_icon::TrayIconKind::Codex,
                 "codex",
-                strings.codex_model,
+                state.prefs.alias(Service::Codex, flyout::name(Service::Codex)),
                 usage,
                 strings,
             );
@@ -754,7 +738,7 @@ fn collect_low_quota_alerts(state: &mut AppState, data: &AppUsageData) -> Vec<Qu
                 state.language,
                 tray_icon::TrayIconKind::Antigravity,
                 "antigravity",
-                strings.antigravity_model,
+                state.prefs.alias(Service::Antigravity, flyout::name(Service::Antigravity)),
                 usage,
                 strings,
             );
@@ -864,65 +848,9 @@ fn append_quota_alert(
     });
 }
 
-fn tray_icon_data_from_state() -> Option<tray_icon::TrayIconData> {
-    let state = lock_state();
-    match state.as_ref() {
-        Some(s) if s.has_poll_result => {
-            let mut services = Vec::new();
-            let strings = s.language.strings();
-            if s.show_claude_code {
-                services.push(service_tooltip(
-                    strings.claude_code_model,
-                    &s.session_text,
-                    &s.weekly_text,
-                    s.show_session_window,
-                    s.show_weekly_window,
-                ));
-            }
-            if s.show_codex {
-                services.push(service_tooltip(
-                    strings.codex_model,
-                    &s.codex_session_text,
-                    &s.codex_weekly_text,
-                    s.show_session_window,
-                    s.show_weekly_window,
-                ));
-            }
-            if weekly_only(s) {
-                services.push(service_tooltip(
-                    "Antigravity",
-                    "",
-                    &weekly_display(s).1,
-                    false,
-                    true,
-                ));
-            }
-            Some(tray_icon::TrayIconData {
-                tooltip: if services.is_empty() {
-                    strings.window_title.to_string()
-                } else {
-                    format!("{} · {}", quota_label(s.language, s.prefs.show_used), services.join("\n"))
-                },
-            })
-        }
-        Some(s) => {
-            let strings = s.language.strings();
-            let tooltip = match (s.show_claude_code, s.show_codex, s.show_antigravity) {
-                (false, true, false) => strings.codex_window_title,
-                (false, false, true) => strings.antigravity_window_title,
-                _ => strings.window_title,
-            };
-            Some(tray_icon::TrayIconData {
-                tooltip: tooltip.to_string(),
-            })
-        }
-        None => None,
-    }
-}
-
 fn sync_tray_icons(hwnd: HWND) {
-    let icon = tray_icon_data_from_state();
-    tray_icon::sync(hwnd, icon.as_ref());
+    let visible = lock_state().is_some();
+    tray_icon::sync(hwnd, visible);
 }
 
 fn toggle_widget_visibility(hwnd: HWND) {
@@ -1130,26 +1058,18 @@ fn effective_poll_interval(state: &AppState) -> u32 {
         .delay_ms(Instant::now(), state.poll_interval_ms)
 }
 
-fn weekly_only(s: &AppState) -> bool {
-    matches!(s.prefs.panel.pinned, Service::Antigravity)
-}
-fn weekly_display(s: &AppState) -> (f64, String) {
-    let service = &s.monitor.services[s.prefs.panel.pinned.poll_index()];
-    let Some(d) = service.data.as_ref() else {
-        return (0., "--".into());
-    };
-    if d.weekly.resets_at.is_some_and(|t| t <= SystemTime::now()) {
-        return (0., "--".into());
+fn visible_windows(s: &AppState) -> (bool, bool) {
+    let selected = (s.show_session_window, s.show_weekly_window);
+    if s.show_antigravity {
+        if let Some(data) = &s.monitor.services[Service::Antigravity.poll_index()].data {
+            match (data.has_short_window(), data.weekly.percentage.is_some()) {
+                (false, _) => return (false, true),
+                (true, false) => return (true, false),
+                _ => {}
+            }
+        }
     }
-    let mut text = poller::format_line(
-        &d.weekly,
-        s.language.strings(),
-        true,
-        s.prefs.show_used,
-        poller::UsageWindowKind::Weekly,
-    );
-    quota_refresh::mark_stale(&mut text, service.stale(SystemTime::now()));
-    (d.weekly.percentage.unwrap_or_default(), text)
+    selected
 }
 fn refresh_usage_texts(state: &mut AppState) {
     let strings = state.language.strings();
@@ -1250,6 +1170,13 @@ fn refresh_usage_texts(state: &mut AppState) {
         let now = SystemTime::now();
         let service = &state.monitor.services[id];
         if let Some(snapshot) = &service.data {
+            if id == 2 && compact {
+                for (row, text) in [(&snapshot.session, &mut *session), (&snapshot.weekly, &mut *weekly)] {
+                    if row.percentage.is_some() && row.resets_at.is_none() {
+                        text.push_str("  —");
+                    }
+                }
+            }
             if snapshot.window_expired(0, now) {
                 *session = "--".into();
             }
@@ -1525,8 +1452,8 @@ fn begin_winget_update(hwnd: HWND) {
 }
 
 const STARTUP_REGISTRY_PATH: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-const STARTUP_REGISTRY_KEY: &str = "CodexUsage";
-const LEGACY_STARTUP_REGISTRY_KEY: &str = "ClaudeCodeUsageMonitor";
+const STARTUP_REGISTRY_KEY: &str = "Codot";
+const LEGACY_STARTUP_REGISTRY_KEY: &str = "CodexUsage";
 
 /// Returns true only if the startup registry value points to this executable.
 fn is_startup_enabled() -> bool {
@@ -1630,7 +1557,9 @@ fn delete_startup_value(key: &str) {
 }
 
 fn migrate_legacy_startup_entry() {
-    let legacy_exists = read_startup_value(LEGACY_STARTUP_REGISTRY_KEY).is_some();
+    let Some(exe) = current_exe_path_string() else { return };
+    let legacy_exists = read_startup_value(LEGACY_STARTUP_REGISTRY_KEY)
+        .is_some_and(|value| startup_command_matches(&value, &exe));
     let current_exists = read_startup_value(STARTUP_REGISTRY_KEY).is_some();
     if !legacy_exists {
         return;
@@ -1640,9 +1569,9 @@ fn migrate_legacy_startup_entry() {
         set_startup_enabled(true);
     }
 
-    if read_startup_value(STARTUP_REGISTRY_KEY).is_some() {
+    if is_startup_enabled() {
         delete_startup_value(LEGACY_STARTUP_REGISTRY_KEY);
-        diagnose::log("migrated legacy startup registry entry to CodexUsage");
+        diagnose::log("migrated legacy startup registry entry to Codot");
     }
 }
 
@@ -1651,6 +1580,9 @@ fn should_write_migrated_startup(legacy_exists: bool, current_exists: bool) -> b
 }
 
 fn set_startup_enabled(enable: bool) {
+    if read_startup_value(STARTUP_REGISTRY_KEY).is_some() && !is_startup_enabled() {
+        return;
+    }
     unsafe {
         let path = native_interop::wide_str(STARTUP_REGISTRY_PATH);
 
@@ -1691,8 +1623,6 @@ fn set_startup_enabled(enable: bool) {
             }
         } else {
             let _ = RegDeleteValueW(hkey, PCWSTR::from_raw(key_name.as_ptr()));
-            let legacy_key_name = native_interop::wide_str(LEGACY_STARTUP_REGISTRY_KEY);
-            let _ = RegDeleteValueW(hkey, PCWSTR::from_raw(legacy_key_name.as_ptr()));
         }
 
         let _ = RegCloseKey(hkey);
@@ -1899,8 +1829,12 @@ fn total_widget_width() -> i32 {
     total_widget_width_for(active_models, language, appearance)
 }
 
-fn claude_accent_color() -> Color {
-    Color::from_hex("#D97757")
+fn claude_accent_color(appearance: Appearance) -> Color {
+    if appearance.palette == Palette::HighContrastDark {
+        claude_usage_text_color(true)
+    } else {
+        Color::from_hex("#D97757")
+    }
 }
 
 fn appearance_colors(appearance: Appearance, system_is_dark: bool) -> (Color, Color, Color) {
@@ -1916,9 +1850,9 @@ fn appearance_colors(appearance: Appearance, system_is_dark: bool) -> (Color, Co
             Color::from_hex("#AAAAAA"),
         ),
         Palette::HighContrastDark => (
-            Color::from_hex("#1C1C1C"),
-            Color::from_hex("#FFFFFF"),
-            Color::from_hex("#30343B"),
+            Color::from_hex("#191C22"),
+            Color::from_hex("#F6F8FC"),
+            Color::from_hex("#515967"),
         ),
         Palette::HighContrastLight => (
             Color::from_hex("#F3F3F3"),
@@ -1933,13 +1867,17 @@ fn reset_text_color(appearance: Appearance, is_dark: bool) -> Color {
     Color::from_hex(match appearance.palette {
         Palette::System if is_dark => "#B5B5B5",
         Palette::System => "#666666",
-        Palette::HighContrastDark => "#D8D8D8",
+        Palette::HighContrastDark => "#DFE5EE",
         Palette::HighContrastLight => "#38424C",
     })
 }
 
-fn antigravity_accent_color() -> Color {
-    Color::from_hex("#4285F4")
+fn antigravity_accent_color(appearance: Appearance) -> Color {
+    if appearance.palette == Palette::HighContrastDark {
+        antigravity_usage_text_color(true)
+    } else {
+        Color::from_hex("#4285F4")
+    }
 }
 
 fn claude_usage_text_color(is_dark: bool) -> Color {
@@ -1970,7 +1908,7 @@ pub fn run() {
     // Exception: when relaunched after an explorer restart (ENV_RELAUNCH set),
     // wait for the previous instance to release the mutex, then take over.
     let is_relaunch = std::env::var(ENV_RELAUNCH).is_ok();
-    let mutex_name = native_interop::wide_str("Global\\CodexUsage");
+    let mutex_name = native_interop::wide_str("Global\\sunfhs.Codot");
     let _mutex = unsafe {
         let handle = CreateMutexW(None, true, PCWSTR::from_raw(mutex_name.as_ptr()));
         match handle {
@@ -2004,7 +1942,7 @@ pub fn run() {
 
     migrate_legacy_startup_entry();
 
-    let class_name = native_interop::wide_str("CodexUsage");
+    let class_name = native_interop::wide_str("Codot");
 
     unsafe {
         let hinstance = GetModuleHandleW(PCWSTR::null()).unwrap();
@@ -2236,103 +2174,46 @@ pub fn run() {
     }
 }
 
-/// Keep missing-window explanations aligned with the Codex quota cells.
-fn update_quota_tooltips() {
-    let (hwnd, regions) = {
-        let state = lock_state();
-        let Some(s) = state.as_ref() else { return };
-        let mut regions = Vec::new();
-        if !s.dragging {
-            let count = active_model_count(s.show_claude_code, s.show_codex, s.show_antigravity);
-            let (label_width, text_width) = usage_layout_widths(s.language, s.appearance);
-            let width = model_usage_width(row_bar_segment_count(count), text_width);
-            let mut left = sc(LEFT_DIVIDER_W)
-                + sc(DIVIDER_RIGHT_MARGIN)
-                + label_width
-                + sc(LABEL_RIGHT_MARGIN);
-            for (id, visible, name, session, weekly) in [
-                (
-                    0,
-                    s.show_claude_code,
-                    "Claude",
-                    &s.session_text,
-                    &s.weekly_text,
-                ),
-                (
-                    1,
-                    s.show_codex,
-                    "Codex",
-                    &s.codex_session_text,
-                    &s.codex_weekly_text,
-                ),
-                (
-                    s.prefs.panel.pinned.poll_index(),
-                    weekly_only(s),
-                    "Antigravity",
-                    &s.antigravity_session_text,
-                    &s.antigravity_weekly_text,
-                ),
-            ] {
-                if !visible {
-                    continue;
-                }
-                let description = s.monitor.services[id].description(
-                    SystemTime::now(),
-                    Instant::now(),
-                    s.language,
-                );
-                let name = s.prefs.alias(s.prefs.panel.pinned, name);
-                let mut text = format!("{name}\n{description}");
-                if let Some(d) = s.monitor.services[id].data.as_ref() {
-                    if let Some(t) = d.observed_at.and_then(native_interop::system_time_to_local) {
-                        text = format!(
-                            "{name}\n{} {:02}/{:02} {:02}:{:02}",
-                            s.language.text("桌面快照", "Desktop snapshot", "取得時刻"),
-                            t.wMonth,
-                            t.wDay,
-                            t.wHour,
-                            t.wMinute
-                        );
-                    }
-                }
-                if s.monitor.services[id].error.is_some() && session == "--" {
-                    text.push_str(s.language.text(
-                        "\n本服务本次未返回额度。",
-                        "\nThis provider did not return quota in the latest update.",
-                        "\n今回の更新では利用枠が返されませんでした。",
-                    ));
-                }
-                if name == "Codex" && s.monitor.services[id].data.is_some() {
-                    for (missing, is_weekly) in [(session == "--", false), (weekly == "--", true)] {
-                        if missing {
-                            text.push('\n');
-                            text.push_str(quota_tooltip::message(s.language, is_weekly));
-                        }
-                    }
-                }
-                text.push_str(" · ");
-                text.push_str(quota_label(s.language, s.prefs.show_used));
-                regions.push((
-                    RECT {
-                        left,
-                        top: 0,
-                        right: left + width,
-                        bottom: sc(WIDGET_HEIGHT),
-                    },
-                    text,
-                ));
-                left += width + sc(MODEL_RIGHT_MARGIN);
+// GDI rasterizes glyph edges against the selected background. In explicit dark
+// mode keep that surface intact, even when Explorer uses a light taskbar.
+fn composite_widget(pixels: &mut [u32], width: usize, palette: Palette, bg: Color) {
+    let key = u32::from_be_bytes([0, bg.r, bg.g, bg.b]);
+    let dark = palette == Palette::HighContrastDark;
+    for p in pixels.iter_mut() {
+        if !dark && (*p & 0xffffff) == key {
+            *p = 0x01000000; // transparent but hit-testable
+        } else {
+            *p |= 0xff000000;
+        }
+    }
+    if !dark {
+        return;
+    }
+    // Only touch corner pixels. UpdateLayeredWindow expects premultiplied BGRA.
+    let height = pixels.len() / width;
+    let radius = (sc(9) as usize).min(width / 2).min(height / 2);
+    for y in 0..radius {
+        for x in 0..radius {
+            let dx = (radius - x) as f32 - 0.5;
+            let dy = (radius - y) as f32 - 0.5;
+            let coverage = radius as f32 + 0.5 - (dx * dx + dy * dy).sqrt();
+            if coverage >= 1.0 {
+                break;
+            }
+            let a = (coverage.max(0.0) * 255.0).round().max(1.0) as u32;
+            let channel = |c: u8| ((u32::from(c) * a + 127) / 255) as u8;
+            let corner = u32::from_be_bytes([a as u8, channel(bg.r), channel(bg.g), channel(bg.b)]);
+            for row in [y, height - 1 - y] {
+                pixels[row * width + x] = corner;
+                pixels[row * width + width - 1 - x] = corner;
             }
         }
-        (s.hwnd.to_hwnd(), regions)
-    };
-    quota_tooltip::sync(hwnd, regions);
+    }
 }
 
-/// Render taskbar content with a transparent background via UpdateLayeredWindow.
+/// Render taskbar content via UpdateLayeredWindow.
 fn render_layered() {
     refresh_dpi();
-    update_quota_tooltips();
     let (
         hwnd_val,
         is_dark,
@@ -2377,15 +2258,15 @@ fn render_layered() {
                 s.codex_session_text.clone(),
                 s.codex_weekly_percent,
                 s.codex_weekly_text.clone(),
-                0.0,
-                "--".to_owned(),
-                weekly_display(s).0,
-                weekly_display(s).1,
+                s.antigravity_session_percent,
+                s.antigravity_session_text.clone(),
+                s.antigravity_weekly_percent,
+                s.antigravity_weekly_text.clone(),
                 s.show_claude_code,
                 s.show_codex,
-                weekly_only(s),
-                !weekly_only(s) && s.show_session_window,
-                weekly_only(s) || s.show_weekly_window,
+                s.show_antigravity,
+                visible_windows(s).0,
+                visible_windows(s).1,
             ),
             None => return,
         }
@@ -2411,10 +2292,10 @@ fn render_layered() {
         return;
     }
 
-    let accent = claude_accent_color();
+    let accent = claude_accent_color(appearance);
     let (bg_color, text_color, track) = appearance_colors(appearance, is_dark);
     let codex_accent = provider_icons::codex_color(appearance.is_dark(is_dark));
-    let antigravity_accent = antigravity_accent_color();
+    let antigravity_accent = antigravity_accent_color(appearance);
 
     unsafe {
         let screen_dc = GetDC(hwnd);
@@ -2483,17 +2364,10 @@ fn render_layered() {
             &antigravity_accent,
         );
 
-        // Leave the taskbar visible between the foreground elements.
-        let bg_bgr = bg_color.to_colorref();
-        let pixel_data = std::slice::from_raw_parts_mut(bits as *mut u32, pixel_count);
-        for px in pixel_data.iter_mut() {
-            let rgb = *px & 0x00FFFFFF;
-            if rgb == bg_bgr {
-                *px = 0x01000000; // Keep the entire transparent taskbar surface clickable.
-            } else {
-                *px = rgb | 0xFF000000;
-            }
-        }
+        // Finish pending GDI writes before accessing the DIB on the CPU.
+        let _ = GdiFlush();
+        let pixels = std::slice::from_raw_parts_mut(bits as *mut u32, pixel_count);
+        composite_widget(pixels, width as usize, appearance.palette, bg_color);
 
         // Push to window via UpdateLayeredWindow
         let pt_src = POINT { x: 0, y: 0 };
@@ -2583,43 +2457,54 @@ fn paint_content(
         FillRect(hdc, &client_rect, bg_brush);
         let _ = DeleteObject(bg_brush);
 
-        // Left divider
-        let divider_h = sc(25);
-        let divider_top = (height - divider_h) / 2;
-        let divider_bottom = divider_top + divider_h;
-
-        let (div_left, div_right) = if is_dark {
-            ((80, 80, 80), (40, 40, 40))
+        if appearance.palette == Palette::HighContrastDark {
+            let mid = height / 2;
+            let grip = RECT {
+                left: sc(5),
+                right: sc(7),
+                top: mid - sc(8),
+                bottom: mid + sc(8),
+            };
+            draw_rounded_rect(hdc, &grip, &Color::from_hex("#788292"), sc(1));
         } else {
-            ((160, 160, 160), (230, 230, 230))
-        };
+            // Left divider
+            let divider_h = sc(25);
+            let divider_top = (height - divider_h) / 2;
+            let divider_bottom = divider_top + divider_h;
 
-        let left_brush = CreateSolidBrush(COLORREF(native_interop::colorref(
-            div_left.0, div_left.1, div_left.2,
-        )));
-        let left_rect = RECT {
-            left: 0,
-            top: divider_top,
-            right: sc(2),
-            bottom: divider_bottom,
-        };
-        FillRect(hdc, &left_rect, left_brush);
-        let _ = DeleteObject(left_brush);
+            let (div_left, div_right) = if is_dark {
+                ((80, 80, 80), (40, 40, 40))
+            } else {
+                ((160, 160, 160), (230, 230, 230))
+            };
 
-        let right_brush = CreateSolidBrush(COLORREF(native_interop::colorref(
-            div_right.0,
-            div_right.1,
-            div_right.2,
-        )));
-        let right_rect = RECT {
-            left: sc(2),
-            top: divider_top,
-            right: sc(3),
-            bottom: divider_bottom,
-        };
-        FillRect(hdc, &right_rect, right_brush);
-        let _ = DeleteObject(right_brush);
+            let left_brush = CreateSolidBrush(COLORREF(native_interop::colorref(
+                div_left.0, div_left.1, div_left.2,
+            )));
+            let left_rect = RECT {
+                left: 0,
+                top: divider_top,
+                right: sc(2),
+                bottom: divider_bottom,
+            };
+            FillRect(hdc, &left_rect, left_brush);
+            let _ = DeleteObject(left_brush);
 
+            let right_brush = CreateSolidBrush(COLORREF(native_interop::colorref(
+                div_right.0,
+                div_right.1,
+                div_right.2,
+            )));
+            let right_rect = RECT {
+                left: sc(2),
+                top: divider_top,
+                right: sc(3),
+                bottom: divider_bottom,
+            };
+            FillRect(hdc, &right_rect, right_brush);
+            let _ = DeleteObject(right_brush);
+
+        }
         let content_x = sc(LEFT_DIVIDER_W) + sc(DIVIDER_RIGHT_MARGIN);
         let row_gap = (height - 2 * appearance.row_height()).clamp(0, sc(2));
         let row1_y = (height - 2 * appearance.row_height() - row_gap).max(0) / 2;
@@ -2645,11 +2530,7 @@ fn paint_content(
                 is_dark,
                 appearance,
                 text_color,
-                if show_antigravity {
-                    "+"
-                } else {
-                    strings.session_window
-                },
+                strings.session_window,
                 session_pct,
                 session_text,
                 codex_session_pct,
@@ -2733,6 +2614,7 @@ fn check_account_changes() -> bool {
     for (i, new) in snapshots.into_iter().enumerate() {
         if s.fingerprints[i] != new {
             s.fingerprints[i] = new;
+            if i == 0 { crate::claude_auth::credentials_changed(); }
             if s.prefs.polling()[i] {
                 s.monitor.invalidate(i, Instant::now());
                 changed = true;
@@ -2797,13 +2679,7 @@ fn do_poll(send_hwnd: SendHwnd) {
     }
     provider_poll::launch(
         jobs,
-        |job| {
-            provider_poll::execute(
-                job,
-                || poller::poll_provider(job.id),
-                poller::credential_watch_snapshot,
-            )
-        },
+        provider_poll::run_job,
         move |job, attempt| complete_provider_poll(send_hwnd, job, attempt),
     );
 }
@@ -2887,7 +2763,15 @@ fn complete_provider_poll(
                 0 => (
                     tray_icon::TrayIconKind::Claude,
                     strings.token_expired_title,
-                    strings.token_expired_body,
+                    if service.error == Some(poller::PollError::TokenExpired) {
+                        s.language.text(
+                            "自动续期暂未成功，稍后会重试。持续失败时请在 Claude Code 中重新登录。",
+                            "Renewal failed. Codot will retry. If this persists, sign in to Claude Code again.",
+                            "自動更新を再試行します。失敗が続く場合は Claude Code に再ログインしてください。",
+                        )
+                    } else {
+                        strings.token_expired_body
+                    },
                 ),
                 1 => (
                     tray_icon::TrayIconKind::Codex,
@@ -3297,6 +3181,9 @@ unsafe extern "system" fn wnd_proc(
                     }
                 }
                 TIMER_FRESHNESS => {
+                    if lock_state().as_ref().is_some_and(|s| s.prefs.claude) {
+                        crate::claude_auth::tick();
+                    }
                     if check_account_changes() {
                         request_poll(SendHwnd::from_hwnd(hwnd), false);
                     }
@@ -3732,7 +3619,7 @@ unsafe extern "system" fn wnd_proc(
                         if let Some(s) = state.as_mut() {
                             match id {
                                 IDM_APPEARANCE_RECOMMENDED => {
-                                    s.appearance = Appearance::translucent_dark_taskbar()
+                                    s.appearance = Appearance::high_contrast_dark()
                                 }
                                 IDM_APPEARANCE_RESET => s.appearance = Appearance::default(),
                                 IDM_PALETTE_SYSTEM => s.appearance.palette = Palette::System,
@@ -3755,6 +3642,7 @@ unsafe extern "system" fn wnd_proc(
                         }
                     }
                     save_state_settings();
+                    flyout::refresh();
                     // Font size and weight change the measured widget width.
                     position_at_taskbar();
                     render_layered();
@@ -3858,7 +3746,6 @@ unsafe extern "system" fn wnd_proc(
                 state.as_mut().and_then(|s| s.recovery_watch.take())
             };
             drop(watch);
-            quota_tooltip::clear();
             let hook = {
                 let state = lock_state();
                 state.as_ref().and_then(|s| s.win_event_hook)
@@ -4012,7 +3899,13 @@ fn show_context_menu(hwnd: HWND) {
 
         // Models submenu
         let models_menu = CreatePopupMenu().unwrap();
-        let claude_model = native_interop::wide_str("Claude");
+        let menu_name = |k| {
+            let state = lock_state();
+            let base = flyout::name(k);
+            let label = state.as_ref().map_or(base, |s| s.prefs.alias(k, base));
+            native_interop::wide_str(&label.replace('&', "&&"))
+        };
+        let claude_model = menu_name(Service::Claude);
         let claude_flags = if show_claude_code {
             MF_CHECKED
         } else {
@@ -4025,7 +3918,7 @@ fn show_context_menu(hwnd: HWND) {
             PCWSTR::from_raw(claude_model.as_ptr()),
         );
 
-        let codex_model = native_interop::wide_str(strings.codex_model);
+        let codex_model = menu_name(Service::Codex);
         let codex_flags = if show_codex {
             MF_CHECKED
         } else {
@@ -4038,7 +3931,7 @@ fn show_context_menu(hwnd: HWND) {
             PCWSTR::from_raw(codex_model.as_ptr()),
         );
 
-        let antigravity_model = native_interop::wide_str(strings.antigravity_model);
+        let antigravity_model = menu_name(Service::Antigravity);
         let antigravity_flags = if show_antigravity {
             MF_CHECKED
         } else {
@@ -4100,11 +3993,11 @@ fn show_context_menu(hwnd: HWND) {
         append_appearance_choice(
             appearance_menu,
             IDM_APPEARANCE_RECOMMENDED,
-            appearance == Appearance::translucent_dark_taskbar(),
+            appearance == Appearance::high_contrast_dark(),
             language.text(
-                "推荐：透明背景",
-                "Recommended: transparent background",
-                "推奨：透明な背景",
+                "推荐：深色底板",
+                "Recommended: dark background",
+                "推奨：ダーク背景",
             ),
         );
         append_appearance_choice(
@@ -4507,24 +4400,24 @@ fn paint(hdc: HDC, hwnd: HWND) {
                 s.codex_session_text.clone(),
                 s.codex_weekly_percent,
                 s.codex_weekly_text.clone(),
-                0.0,
-                "--".to_owned(),
-                weekly_display(s).0,
-                weekly_display(s).1,
+                s.antigravity_session_percent,
+                s.antigravity_session_text.clone(),
+                s.antigravity_weekly_percent,
+                s.antigravity_weekly_text.clone(),
                 s.show_claude_code,
                 s.show_codex,
-                weekly_only(s),
-                !weekly_only(s) && s.show_session_window,
-                weekly_only(s) || s.show_weekly_window,
+                s.show_antigravity,
+                visible_windows(s).0,
+                visible_windows(s).1,
             ),
             None => return,
         }
     };
 
-    let accent = claude_accent_color();
+    let accent = claude_accent_color(appearance);
     let (bg_color, text_color, track) = appearance_colors(appearance, is_dark);
     let codex_accent = provider_icons::codex_color(appearance.is_dark(is_dark));
-    let antigravity_accent = antigravity_accent_color();
+    let antigravity_accent = antigravity_accent_color(appearance);
 
     unsafe {
         let mut client_rect = RECT::default();
@@ -4638,7 +4531,13 @@ fn draw_row(
             DT_LEFT | DT_VCENTER | DT_SINGLELINE,
         );
 
-        let mut model_x = x + label_width + sc(LABEL_RIGHT_MARGIN);
+        // Redistribute the unused logo space to the trailing inset without resizing.
+        let inset = match (appearance.palette, appearance.bar_style) {
+            (Palette::HighContrastDark, BarStyle::Continuous) => sc(10),
+            (Palette::HighContrastDark, _) => sc(3),
+            _ => 0,
+        };
+        let mut model_x = x + label_width + sc(LABEL_RIGHT_MARGIN) - inset;
         if show_claude_code {
             draw_usage_bar(
                 hdc,
@@ -4725,7 +4624,10 @@ fn draw_usage_bar(
     let seg_w = sc(SEGMENT_W);
     let seg_h = appearance.bar_height();
     let seg_gap = sc(SEGMENT_GAP);
-    let bar_width = segment_count * (seg_w + seg_gap) - seg_gap;
+    let mut bar_width = segment_count * (seg_w + seg_gap) - seg_gap;
+    if appearance.palette == Palette::HighContrastDark && appearance.bar_style == BarStyle::Continuous {
+        bar_width += sc(7);
+    }
     let corner_r = seg_h / 2;
     let bar_y = y + (appearance.row_height() - seg_h) / 2;
 
@@ -4818,6 +4720,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn dark_surface_keeps_text_edges_and_rounds_only_corners() {
+        let (bg, fg, track) = appearance_colors(Appearance::default(), false);
+        let rgb = |c: Color| u32::from_be_bytes([0, c.r, c.g, c.b]);
+        let mut p = vec![rgb(bg); 96 * 44];
+        p[2000] = rgb(fg);
+        p[2001] = rgb(track);
+        composite_widget(&mut p, 96, Palette::HighContrastDark, bg);
+        assert_eq!(p[2000], 0xff000000 | rgb(fg));
+        assert_eq!(p[2001], 0xff000000 | rgb(track));
+        assert_eq!(p[2002], 0xff000000 | rgb(bg));
+        assert_eq!(p[0], 0x01000000);
+        assert_eq!(p[0], p[95]);
+        assert_eq!(p[0], p[p.len()-1]);
+        assert!(p.iter().any(|v| (2..255).contains(&(v >> 24))));
+        composite_widget(&mut p, 96, Palette::System, bg);
+        assert_eq!(p[2002], 0x01000000);
+    }
+
+    #[test]
     fn taskbar_scale_steps_are_monotonic() {
         let heights: Vec<_> = (50..=100).step_by(5).map(|p| scaled(44, 96, p)).collect();
         assert_eq!(heights.len(), 11);
@@ -4882,24 +4803,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn service_tooltip_combines_visible_quota_rows() {
-        assert_eq!(
-            service_tooltip(
-                "Codex",
-                "剩余13% 19:04重置",
-                "剩余86% 07/18重置",
-                true,
-                true
-            ),
-            "Codex: 5h 剩余13% 19:04重置 | 7d 剩余86% 07/18重置"
-        );
-        assert_eq!(
-            service_tooltip("Claude Code", "13%", "86%", false, true),
-            "Claude Code: 7d 86%"
-        );
-    }
-
     fn test_settings_json(language: &str) -> String {
         format!(
             r#"{{
@@ -4922,13 +4825,13 @@ mod tests {
         assert_eq!(old.monitor_device, None);
 
         let customized = SettingsFile {
-            appearance: Appearance::translucent_dark_taskbar(),
+            appearance: Appearance::high_contrast_dark(),
             ..old
         };
         assert_eq!(customized.appearance.bar_style, BarStyle::Continuous);
         let json = serde_json::to_string(&customized).unwrap();
         let restored: SettingsFile = serde_json::from_str(&json).unwrap();
-        assert_eq!(restored.appearance, Appearance::translucent_dark_taskbar());
+        assert_eq!(restored.appearance, Appearance::high_contrast_dark());
     }
 
     #[test]
