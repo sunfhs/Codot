@@ -1,5 +1,7 @@
 # Codot 私库交接 · Windows → macOS
 
+> 本文是 2.0 开发前的历史记录。当前版本和分支请看[使用指南](README.md)与[版本记录](../CHANGELOG.md)。
+
 2026-12-19（东京时间） · 仓库 [sunfhs/Codot-private](https://github.com/sunfhs/Codot-private) · 从 main 开始
 
 ## 1. 给 Mac 新会话的任务

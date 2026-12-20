@@ -1,5 +1,7 @@
 # Codot 2.0.0-beta.11 · Windows x64
 
+本页对应 `main`。首页截图对应 [Windows 2.0.3](windows-2.zh-CN.md)。
+
 解压后运行 codex-usage.exe。程序未签名，默认不添加自启动。已有 Codot 时先从右键菜单退出。以下说明针对便携版。README 中的旧下载链接适用于 1.x；私库 main 的 scripts/package.ps1 从 Cargo.toml 生成安装包版本，安装脚本会启用自启动。
 
 ## 使用

@@ -1,72 +1,32 @@
-> 此文件保留合并前在原 Mac 上的安装与验证记录。1.1.0 的当前安装步骤以根目录三语言 README 为准，源码历史与原版备份仍在旧仓库。
-> Historical record from the original Mac; use the root README for v1.1.0 instructions.
-> 統合前の Mac の記録です。現行の手順はルートの README を参照してください。
+# Codot · Mac 安装、更新与卸载
 
-# 本机 Codex 额度监控
+[Mac 功能与构建](README.md) · [下载页](https://github.com/sunfhs/Codot/releases/tag/v1.1.0) · [使用指南](../docs/README.md)
 
-安装位置：`/Applications/CodexVisual.app`。
+## 公开版 v1.1.0
 
-基于 orangeshushu/CodexVisual，原版提交：`8c9a2e119501200c8bba5b5a2a4afba76786adca`。
+打开「 → 关于本机」，确认系统为 macOS 13 或更新版本，并查看芯片或处理器。
 
-## 当前配置
+| 机型 | 下载 |
+| --- | --- |
+| Apple 芯片 | [macOS arm64](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-arm64.zip) |
+| Intel 处理器 | [macOS x64](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-x64.zip) |
 
-- 菜单栏固定两行：`5h [绿色条] 百分比 HH:mm`、`7d [绿色条] 百分比 MM/dd`，宽 174 pt、高 22 pt。
-- 百分比和进度条均表示剩余。时间使用 Mac 当前本地时区。
-- 文字随菜单栏深浅色绘制；菜单栏不显示名称或图标。
-- 每 60 秒启动一次刷新；账号读取耗时会使两次完成时间相隔约 61 秒。
-- 直接调用本机 ChatGPT/Codex 内置的 `codex app-server`，复用已登录账号，不读取或复制登录令牌。
-- 按返回的实际窗口显示，不按套餐名称隐藏窗口。缺失、过期或只有历史缓存时，菜单栏显示 `--`。
-- 登录自启：`~/Library/LaunchAgents/com.orangeshushu.CodexVisual.plist`。正常退出后不强制重开，异常退出时由 launchd 恢复。
-- 启动仅显示菜单栏；从 Applications 再次打开时显示原项目的控制窗口。
-- 按用户偏好恢复原先的菜单栏位置，撤回 `CodexQuota` 的固定位置设置。macOS 可能将其收进双箭头的系统溢出区域。
+### 安装前
 
-## 源码和备份
+旧版使用 `CodexVisual.app` 这个文件名。[安装器](scripts/install.command) 会把 `~/Applications` 和 `/Applications` 下的同名应用移到 `~/Applications/CodexVisual-backups/`。如果已有独立的同名应用，或已在使用 2.0，请勿直接运行旧安装器。
 
-当前文件夹为修改后源码，Git 保留原版提交，并上传至私有仓库 `sunfhs/codex-quota-menubar`。原版源码标签为 `upstream-original-1.0.21`。
+1. 登录本机 Codex。下载 ZIP 和同名的 `.sha256` 文件，在下载目录用 `shasum -a 256 文件名.zip` 核对摘要。
+2. 解压，双击 `Install.command`。程序采用临时签名，未经 Apple 公证。如果系统拦截启动，可选择[自行构建](README.md)。
+3. 安装到 `~/Applications/CodexVisual.app` 后会自动启动。安装脚本设置登录启动、60 秒刷新和进度条模式。重新安装也会写入这两项显示偏好。
 
-相邻 `../backups/` 中保留：
+### 如果看不到读数
 
-- `CodexVisual-original-8c9a2e1.tar.gz`：未经修改的原版源码。
-- `CodexVisual-original.app`：原版可运行 App（仅适配本机 Swift 6.0 构建声明）。
-- `CodexVisual-original-app.zip`：不含 Finder 扩展元数据的原版 App 备份，已解压验证签名。
-- `CodexVisual-local.patch`：本地源码差异；新增文件直接保留在当前源码中。
+检查菜单栏剩余空间和系统溢出区域。重新打开应用可查看控制窗口。确认 Codex 已登录，查看数据来源和更新时间。缺失、过期或仅有历史记录时，菜单栏可能显示 `--`。
 
-GitHub Release 提供同名原版源码和 App 备份，供其他 Mac 下载恢复。本机的缓存、真实账号读数和实际账号界面截图不上传。
+### 停用或移除旧版
 
-本机只有 Swift 6.0.3，已将 Package.swift 的工具版本从 6.1 降为 6.0，无新增依赖。
-应用使用本机 ad-hoc 签名，没有修改系统安全设置。
+退出应用，在「系统设置 → 通用 → 登录项与扩展」中检查启动项。旧版登录项位于 `~/Library/LaunchAgents/com.orangeshushu.CodexVisual.plist`。只在确认其 `ProgramArguments` 指向本次安装，且应用确实属于此版本后，才将对应启动项和应用移入废纸篓。保留其他同名应用、偏好和备份。重新登录后生效。
 
-## 已执行验证
+## 2.0.5 预览版
 
-- Release 构建、安装后的签名校验、构建与安装二进制 SHA-256 一致。
-- `bash scripts/test_quota_reader.sh`：账号优先、剩余额度、Pro 返回窗口、缺失或错误窗口。
-- `bash scripts/test_menubar.sh`：22 pt 双行、缺失/过期/历史数据、东京/洛杉矶时区、同一张菜单栏图像的深浅色文字适配。
-- 安装后运行并读取当前账号；观察到无人操作的自动刷新，间隔 60.908 秒。
-- 安装后空闲 CPU 为 0.0%；已修复最初外观监听引发的重复重绘。
-- launchd 服务已加载并运行，RunAtLoad 为 true。
-- 已检查实际控制窗口中的当前账号数据。菜单栏深浅色渲染图和刷新记录保留在 `build/verification/`。
-
-渲染图使用固定测试数值，仅用于版式和颜色验证；实际账号读数见 `build/verification/account-read.txt`。
-
-没有为验证而注销或重启 Mac；登录自启已通过 LaunchAgent 配置和加载启动验证。
-
-## 重建和恢复
-
-在当前源码目录执行 `./scripts/build_app.sh` 重建。
-安装复制应使用 `ditto --norsrc --noextattr`，避免 iCloud 的 Finder 元数据破坏签名校验。
-
-若要停用登录自启：
-
-```sh
-launchctl bootout "gui/$(id -u)/com.orangeshushu.CodexVisual"
-mv "$HOME/Library/LaunchAgents/com.orangeshushu.CodexVisual.plist" "$HOME/Library/LaunchAgents/com.orangeshushu.CodexVisual.plist.disabled"
-```
-
-若要恢复原版，先停用上述服务，然后在当前源码目录执行：
-
-```sh
-ditto --norsrc --noextattr ../backups/CodexVisual-original.app /Applications/CodexVisual.app
-open /Applications/CodexVisual.app
-```
-
-原项目的“检查更新”是手动功能；安装上游新版会覆盖本地排版修改，需要重新应用源码变更。
+此版本使用 `/Applications/Codot.app` 和独立的启动项。要卸载，在 Codot 菜单中选择「卸载 Codot」并确认。程序会核对应用和启动项的归属，保留偏好与服务登录信息。上面的 1.x 路径不适用于此版本。

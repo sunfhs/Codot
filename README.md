@@ -1,91 +1,95 @@
-> **Codot-private · Start here** — [Mac / Windows 开发交接](docs/HANDOFF.zh-CN.md) · [版本与校验值](docs/versions.json) · [Windows 使用说明](docs/windows-beta.zh-CN.md)
->
-> Windows **2.0.0-beta.11** · Mac **1.1.0 (110)**. The public release links below are historical. Build the private source locally.
-
-<p align="center">
-  <img src=".github/codex-usage-icon.png" width="112" height="112" alt="Codot app icon">
-</p>
+<p align="center"><img src=".github/codex-usage-icon.png" width="76" alt="Codot"></p>
 <h1 align="center">Codot</h1>
-<p align="center"><strong>Your Codex quota, always in sight.</strong><br>Windows taskbar · macOS menu bar</p>
+<p align="center"><strong>See how much quota you have left and when it resets, right in your menu bar or taskbar.</strong></p>
 <p align="center">
-  <a href="https://github.com/sunfhs/codot/releases/latest"><img src="https://img.shields.io/github/v/release/sunfhs/codot?style=flat-square" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS-2878c8?style=flat-square" alt="Windows and macOS">
+  <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a>
+  &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/tag/v1.1.0">Public download · v1.1.0</a>
 </p>
+
 <p align="center">
-  <a href="https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-windows-x64.zip">Download for Windows</a> ·
-  <a href="https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-arm64.zip">Mac · Apple Silicon</a> ·
-  <a href="https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-x64.zip">Mac · Intel</a>
+  <a href="docs/images/codot-macos.png"><img src="docs/images/codot-macos.png" width="34%" alt="macOS · Remaining"></a>
+  <a href="docs/images/codot-windows.png"><img src="docs/images/codot-windows.png" width="63%" alt="Windows · Used"></a>
 </p>
-<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">中文</a> · <a href="README.ja.md">日本語</a></p>
+<p align="center"><strong>Codot 2.0 preview</strong><br>macOS · Remaining &nbsp; · &nbsp; Windows · Used</p>
 
-An independent personal project maintained by [sunfhs](https://github.com/sunfhs). The Windows and macOS implementations adapt existing upstream projects; their credits and license scope are preserved in [NOTICE.md](NOTICE.md).
+The two screenshots show the same five-hour GPT allowance from opposite ends. On the left, **79% remains**. On the right, **21% has been used**. Click either image for the full-size view.
 
-Always-visible Codex quota in the **Windows taskbar** and **macOS menu bar**, maintained in one repository with one release page.
+> **2.0 source branches** · Windows 2.0.3 on `windows/codot-2.0.3` · macOS 2.0.5 on `macos/codot-2`. The default branch keeps Windows beta.11 and Mac 1.1.0. [Source map for the 2.0 branches](docs/implementation.md)
 
-```text
-5h  ━━━━━━━───  55%  20:37
-7d  ━━━━━━━━━─  93%  10/27
-```
+[Documentation (中文)](docs/README.md) · [Windows (中文)](docs/windows.md) · [Mac (中文)](macos/INSTALLATION.md) · [Panel guide (中文)](docs/design.md) · [Implementation (中文)](docs/implementation.md) · [Changelog](CHANGELOG.md)
 
-Both rows show **remaining** quota and its next reset in your computer's local time: `HH:mm` for the five-hour window, `MM/dd` for the weekly window. These values are examples; the app reads your own signed-in account. Quotas reset on the service's schedule; this app displays them.
+## Using the 2.0 panel
 
-## Download and install
+1. **Choose your services.** Sign in to Codex or Claude Code on this computer. Keep Antigravity running to see its limits. Enable the services you want under **Services**.
+2. **Pin a favorite.** Click the quota in your menu bar or taskbar, then select the pin beside a service. Drag the handle to reorder the list. Renaming a service changes only its label.
+3. **Choose a view.** Under **Appearance**, switch between remaining and used quota or adjust the width. Right-click on Windows or click the Mac menu bar item for settings. The interface supports English, Chinese and Japanese.
 
-[Latest release — all platforms](https://github.com/sunfhs/codot/releases/latest)
+**Reading the times.** `5h` and `7d` are the five-hour and weekly limits. The time on the right is the next reset in your local time zone. The timestamp below a service tells you when Codot obtained that reading. A dash means the value is unavailable. An explicit `0%` is a measured value.
+
+## How Codot reads usage
+
+| Service | Data source | What the panel shows |
+| --- | --- | --- |
+| GPT | Your local Codex sign-in. macOS asks the local `codex app-server` for limits. Windows queries account usage. | The windows returned for your account. Check the source and time after switching accounts. |
+| Claude | Claude Code online usage first, with a Claude Desktop snapshot when available. | Automatic online requests are at least five minutes apart. Snapshots keep their original timestamp. Codot never guesses a reset time. |
+| Antigravity | A loopback connection to the running client after checking the language server signature, process and listening port. | Gemini and Claude/GPT have separate groups inside Antigravity. The second group is distinct from your standalone subscriptions. Pinning shows Gemini. |
+
+Codot does not send model prompts to measure usage. Online checks contact the relevant provider and back off when rate-limited. Each computer uses its own sign-ins. Codot does not sync credentials between devices.
+
+<details>
+<summary><strong>Why hasn’t a reading changed?</strong></summary>
+
+- **Claude shows a snapshot.** Check its timestamp. Open Usage in Claude Desktop to update the record. On Mac, Refresh Now can request Keychain access. If access was revoked, sign in again through Claude Code.
+- **Antigravity shows dashes.** Check that the client is running and wait for the next poll. If only the time is missing, the client has not supplied a reset time.
+- **A percentage looks backwards.** Check remaining versus used, the model group and the account. Compare readings taken at the same time.
+
+</details>
+
+## Download and install · v1.1.0
+
+Sign in to Codex locally, extract the archive and run the installer below. This Codex-only release starts at login.
 
 | Platform | Package | Installation |
 | --- | --- | --- |
-| Windows 10/11 x64 | [Download for Windows](https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-windows-x64.zip) | Extract and double-click `install.cmd` |
-| Apple Silicon Mac, macOS 13+ | [Download for Apple Silicon Mac](https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-arm64.zip) | Extract and double-click `Install.command` |
-| Intel Mac, macOS 13+ | [Download for Intel Mac](https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-x64.zip) | Extract and double-click `Install.command` |
+| Windows 10/11 x64 | [Download for Windows](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-windows-x64.zip) | Extract and double-click `install.cmd` |
+| Apple Silicon Mac, macOS 13+ | [Download for Apple Silicon Mac](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-arm64.zip) | Extract and double-click `Install.command` |
+| Intel Mac, macOS 13+ | [Download for Intel Mac](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-x64.zip) | Extract and double-click `Install.command` |
 
-Sign in to Codex / ChatGPT on the same computer first. The installers enable startup at login. Windows installs into the current user's directory. Mac installs to `~/Applications/CodexVisual.app`, keeps existing preferences, and backs up existing apps to `~/Applications/CodexVisual-backups/`. If an old `/Applications` copy cannot be moved due to permissions, back it up and move it using Finder first.
+[Release assets](https://github.com/sunfhs/Codot/releases/tag/v1.1.0) include SHA-256 checksums. Windows binaries are unsigned. Mac builds are ad-hoc signed and not notarized. The older Mac installer uses `~/Applications/CodexVisual.app` and may move existing copies with that name. Check the paths first if you use another app by that name.
 
-SHA-256 checksum files accompany the downloads. Windows binaries are unsigned. Mac apps are ad-hoc signed and are not Developer ID notarized, so macOS may block their first launch. You can build locally with the commands below; installation does not disable Gatekeeper.
+## Implementation and builds
 
-## Appearance and languages
+Each native app pairs the percentage for a quota window with its reset time, source and sample time. Switching between used and remaining changes the display without making another request.
 
-- Windows: half the original width and height, transparent background, centered in the taskbar, no GPT mark or reset suffix. [Screenshots and design history](docs/design.md).
-- Mac: two native menu-bar rows in 22 points, green progress bars and text that follows light/dark appearance. Limited menu-bar space may hide the item in an overflow area.
-- Both default to 60-second refreshes. Missing windows show `--`. Windows marks stale values with `*`; Mac hides expired or historical menu-bar values with `--`.
-- Windows: right-click → **Language**. Mac: click the quota rows → **Language**. Choose 中文, 日本語 or English; the selection is saved. Both also offer system-language selection.
-- Switching between these languages preserves remaining percentages and absolute local reset times.
-- Mac's **Check for Updates** opens this project's release page for manual installation, preserving this customization.
+- **Windows · Rust / Win32**　[Account reader](src/poller.rs) → [per-service scheduling](src/provider_poll.rs) → [taskbar and flyout](src/window.rs). [Windows beta.11 guide (Chinese)](docs/windows-beta.zh-CN.md)
+- **macOS · Swift / AppKit**　The [Mac 1.1.0 implementation](macos/Sources/CodexVisual/main.swift) calls `account/rateLimits/read`, identifies the quota windows and draws the menu bar item. [Build script](macos/scripts/build_app.sh)
 
-### Windows
+<details>
+<summary>Build the 2.0 branches from the repository root</summary>
 
-![Windows taskbar photo](docs/images/half-size-centered.png)
-
-### macOS
-
-![macOS menu bar with two always-visible quota rows](docs/images/macos-menu-bar.png)
-
-*Captured from the running macOS app. Quota values reflect the time of capture.*
-
-## Build and verify
-
-Windows: Rust stable and Visual Studio C++ Build Tools.
+**Windows** · Rust stable + Visual Studio C++ Build Tools
 
 ```powershell
+git switch windows/codot-2.0.3
 cargo test --release --locked
 cargo build --release --locked
-.\scripts\package.ps1
 ```
 
-Mac: Xcode Command Line Tools with Swift 6 or newer.
+**macOS** · Xcode Command Line Tools + Swift 6
 
 ```sh
+git switch macos/codot-2
 cd macos
 bash scripts/build_app.sh
 bash scripts/test_quota_reader.sh
-bash scripts/test_menubar.sh
-bash scripts/install.command
+bash scripts/test_menubar.sh --names
+bash scripts/package.sh
 ```
 
-GitHub Actions builds and checks Windows, Apple Silicon and Intel apps, then attaches their packages to the same release.
+</details>
 
-## Source and privacy
+## Credits and licensing
 
-`src/` contains the Windows Rust/Win32 app. `macos/` contains the Swift/AppKit app. Each retains its native interface and account reader. Windows reuses local Codex credentials to read the official service. Mac uses the local `codex app-server` and retains local log fallbacks. Credentials, caches and conversations are excluded from this repository. Inspect diagnostic output before sharing because it can contain local paths.
+An independent project maintained by [sunfhs](https://github.com/sunfhs), unaffiliated with OpenAI, Anthropic or Google. The [MIT license](LICENSE) covers the Windows component. The original authors retain their rights to the Mac code and artwork. See NOTICE for the scope of each license.
 
-Windows derives from [upstream-ray/codex-usage-monitor](https://github.com/upstream-ray/codex-usage-monitor). Mac derives from [orangeshushu/CodexVisual](https://github.com/orangeshushu/CodexVisual), including sunfhs's menu-bar customization. The old Mac repository remains a historical backup. See [NOTICE.md](NOTICE.md) for provenance and license scope, and [the original Mac README](macos/README.upstream.md) for inherited documentation. This community project is not affiliated with OpenAI.
+[upstream-ray/codex-usage-monitor](https://github.com/upstream-ray/codex-usage-monitor) · [orangeshushu/CodexVisual](https://github.com/orangeshushu/CodexVisual) · [NOTICE](NOTICE.md)

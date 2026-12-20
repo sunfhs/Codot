@@ -1,91 +1,95 @@
-<p align="center">
-  <img src=".github/codex-usage-icon.png" width="112" height="112" alt="Codot app icon">
-</p>
+<p align="center"><img src=".github/codex-usage-icon.png" width="76" alt="Codot"></p>
 <h1 align="center">Codot</h1>
-<p align="center"><strong>一眼查看 Codex 剩余额度与恢复时间</strong><br>Windows taskbar · macOS menu bar</p>
+<p align="center"><strong>在 Mac 菜单栏和 Windows 任务栏看额度，还能用多少、何时重置，一眼就知道。</strong></p>
 <p align="center">
-  <a href="https://github.com/sunfhs/codot/releases/latest"><img src="https://img.shields.io/github/v/release/sunfhs/codot?style=flat-square" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS-2878c8?style=flat-square" alt="Windows and macOS">
+  <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a>
+  &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/tag/v1.1.0">公开版下载 · v1.1.0</a>
 </p>
+
 <p align="center">
-  <a href="https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-windows-x64.zip">下载 Windows 版</a> ·
-  <a href="https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-arm64.zip">Mac · Apple Silicon</a> ·
-  <a href="https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-x64.zip">Mac · Intel</a>
+  <a href="docs/images/codot-macos.png"><img src="docs/images/codot-macos.png" width="34%" alt="macOS 显示剩余"></a>
+  <a href="docs/images/codot-windows.png"><img src="docs/images/codot-windows.png" width="63%" alt="Windows 显示已用"></a>
 </p>
-<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">中文</a> · <a href="README.ja.md">日本語</a></p>
+<p align="center"><strong>Codot 2.0 实机预览</strong><br>macOS 显示剩余 &nbsp; · &nbsp; Windows 显示已用</p>
 
-由 [sunfhs](https://github.com/sunfhs) 独立维护的个人项目。Windows 和 macOS 实现基于上游项目定制，来源署名与许可范围保留在 [NOTICE.md](NOTICE.md)。
+截图里，GPT 的 5 小时额度在 Mac 上显示 **剩余 79%**，在 Windows 上显示 **已用 21%**。两张图采用了不同的显示方式。点开图片可查看原图。
 
-Windows 任务栏 + macOS 菜单栏，一个项目、一个下载入口。两行数据常驻显示：**5 小时 / 每周剩余额度，以及对应恢复时间**。
+> **2.0 源码分支**　Windows 2.0.3 在 `windows/codot-2.0.3`，macOS 2.0.5 在 `macos/codot-2`。默认分支保留 Windows beta.11 和 Mac 1.1.0。 [2.0 分支与源码索引](docs/implementation.md)
 
-```text
-5h  ━━━━━━━───  55%  20:37
-7d  ━━━━━━━━━─  93%  10/27
-```
+[使用指南](docs/README.md) · [Windows 安装与卸载](docs/windows.md) · [Mac 安装与卸载](macos/INSTALLATION.md) · [面板图解](docs/design.md) · [实现路径](docs/implementation.md) · [版本记录](CHANGELOG.md)
 
-百分比表示剩余；时间按电脑本地时区显示，分别为 `HH:mm` 和 `MM/dd`。这只是排版示例，实际额度读取你本机已登录的账号。工具只显示额度，额度由服务端按时间恢复。
+## 使用 2.0 面板
 
-## 下载与安装
+1. **选择服务。** 在本机登录 Codex 或 Claude Code。要查看 Antigravity，请保持它在运行。在 Codot 的「服务」里启用需要的项目。
+2. **固定常用项。** 单击菜单栏或任务栏里的额度，点图钉切换常驻服务。拖动左侧手柄调整顺序。改名只改显示文字，账号不变。
+3. **切换读数。** 在「外观」里选择剩余或已用，按需调整宽度。Windows 右键打开设置，Mac 直接点菜单栏。界面支持中文、英语和日语。
 
-[最新发布版 / 所有平台下载](https://github.com/sunfhs/codot/releases/latest)
+**读图时先看时间。** `5h` 和 `7d` 分别是 5 小时和每周额度。每行右侧是服务返回的重置时间，按电脑当地时间显示。服务名下方的时间表示这次数据采自何时。`—` 表示缺少数据，和 `0%` 含义不同。
+
+## 额度从哪里来
+
+| 服务 | 读取方式 | 读数说明 |
+| --- | --- | --- |
+| GPT | 使用本机 Codex 登录。Mac 向本地 `codex app-server` 请求额度，Windows 查询账号用量。 | 只显示账号提供的周期。更换账号时请核对来源和时间。 |
+| Claude | 优先使用 Claude Code 查询在线用量。可用时回退到 Claude 桌面快照。 | 在线查询至少间隔 5 分钟。快照保留原始时间，不补算重置时间。 |
+| Antigravity | 核验本机语言服务的签名、进程与监听端口，再通过本机回环连接读取。 | Gemini 和 Claude/GPT 各有一组额度。后者属于 Antigravity，和上方的独立订阅分开。常驻项显示 Gemini。 |
+
+Codot 不发送聊天提示来测额度。在线查询会访问对应服务，遇到限流会等待。两台电脑各自读取本机账号，不同步登录凭据。
+
+<details>
+<summary><strong>读数没更新时怎么办？</strong></summary>
+
+- **Claude 显示快照。** 先看采样时间，打开 Claude 桌面版的用量页可更新记录。Mac 上点「立即刷新」可请求钥匙串访问。授权撤销后请在 Claude Code 重新登录。
+- **Antigravity 显示横线。** 确认官方客户端正在运行，等下一轮读取。若只有时间一栏为空，说明服务暂未提供重置时间。
+- **额度与预期相反。** 核对「剩余 / 已用」、服务分组和账号，再比较同一时间的官方读数。
+
+</details>
+
+## 下载与安装 · v1.1.0
+
+先在本机登录 Codex，再按平台解压安装。此版本仅支持 Codex，安装后随登录启动。
 
 | 平台 | 下载包 | 安装 |
 | --- | --- | --- |
-| Windows 10/11 x64 | [下载 Windows 版](https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-windows-x64.zip) | 解压后双击 `install.cmd` |
-| Mac（Apple Silicon）macOS 13+ | [下载 Mac · Apple Silicon 版](https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-arm64.zip) | 解压后双击 `Install.command` |
-| Mac（Intel）macOS 13+ | [下载 Mac · Intel 版](https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-x64.zip) | 解压后双击 `Install.command` |
+| Windows 10/11 x64 | [下载 Windows 版](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-windows-x64.zip) | 解压后双击 `install.cmd` |
+| Mac（Apple Silicon）macOS 13+ | [下载 Mac · Apple Silicon 版](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-arm64.zip) | 解压后双击 `Install.command` |
+| Mac（Intel）macOS 13+ | [下载 Mac · Intel 版](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-x64.zip) | 解压后双击 `Install.command` |
 
-先在本机 Codex / ChatGPT 登录。安装后自动配置开机或登录启动。Windows 安装到当前用户目录；Mac 安装到 `~/Applications/CodexVisual.app`，保留原来的偏好设置。已有 Mac App 会备份到 `~/Applications/CodexVisual-backups/`；如果旧的 `/Applications` App 没有移动权限，请先通过 Finder 备份后移走。
+[发布页](https://github.com/sunfhs/Codot/releases/tag/v1.1.0) 提供 SHA-256 校验文件。Windows 程序未签名，Mac 程序使用临时签名，未经 Apple 公证。旧版 Mac 安装器使用 `~/Applications/CodexVisual.app`，并可能移动同名应用。若已安装独立的同名应用，请先核对路径。
 
-下载附有 SHA-256 校验文件。程序尚未进行公开代码签名；Mac 包使用 ad-hoc 签名，没有 Developer ID 公证，系统可能阻止首次运行。可按下方命令在自己的 Mac 构建；安装流程不要求关闭 Gatekeeper。
+## 实现路径与本地构建
 
-## 界面与语言
+两端各自读取额度，再将每个周期的百分比、重置时间、来源和采样时间交给原生界面。切换剩余与已用只改变显示，不触发新查询。
 
-- **Windows**：原版宽高各 1/2、透明背景、任务栏垂直居中，无 GPT 图标，无“重置”尾字。[实拍与调整记录](docs/design.md)。
-- **Mac**：原生菜单栏双行，22 pt 高，绿色进度条、透明背景，文字适配深浅色；macOS 空间不足时可能把它收进折叠区域。
-- 默认每 60 秒读取一次。缺失窗口显示 `--`；Windows 旧数据会标 `*`，Mac 过期或历史数据的菜单栏显示 `--`。
-- Windows：右键组件 → **语言** → 中文 / 日本語 / English。Mac：点击两行数据 → **语言 / 言語 / Language**，可跟随系统或手动选择，选择会保存。
-- 三种语言均保持“剩余额度 + 本地恢复时间”的显示含义，切换语言不会改变额度计算。
-- Mac 的“检查更新”打开本项目发布页，手动安装新包，避免上游更新覆盖定制效果。
+- **Windows · Rust / Win32**　[读取额度](src/poller.rs) → [调度服务](src/provider_poll.rs) → [任务栏和展开面板](src/window.rs)。[Windows beta.11 说明](docs/windows-beta.zh-CN.md)
+- **macOS · Swift / AppKit**　[Mac 1.1.0 入口](macos/Sources/CodexVisual/main.swift) 通过 `account/rateLimits/read` 读取额度，解析时间窗口并绘制菜单栏。[构建脚本](macos/scripts/build_app.sh)
 
-### Windows
+<details>
+<summary>从仓库根目录构建对应的 2.0 分支</summary>
 
-![Windows 最终效果](docs/images/half-size-centered.png)
-
-### macOS
-
-![macOS 菜单栏双行额度常驻显示](docs/images/macos-menu-bar.png)
-
-*Mac 实际运行截图，额度数值为截图时的数据。*
-
-## 从源码构建
-
-Windows（Rust stable + Visual Studio C++ Build Tools）：
+**Windows** · Rust stable + Visual Studio C++ Build Tools
 
 ```powershell
+git switch windows/codot-2.0.3
 cargo test --release --locked
 cargo build --release --locked
-.\scripts\package.ps1
 ```
 
-Mac（Xcode Command Line Tools，Swift 6+）：
+**macOS** · Xcode Command Line Tools + Swift 6
 
 ```sh
+git switch macos/codot-2
 cd macos
 bash scripts/build_app.sh
 bash scripts/test_quota_reader.sh
-bash scripts/test_menubar.sh
-bash scripts/install.command
+bash scripts/test_menubar.sh --names
+bash scripts/package.sh
 ```
 
-GitHub Actions 在 Windows、Apple Silicon Mac 和 Intel Mac 上分别构建并验证。发布时三端安装包出现在同一个 Release 中。
+</details>
 
-## 项目与隐私
+## 来源与许可
 
-根目录 `src/` 是 Windows 原生 Rust/Win32 程序；`macos/` 是 Swift/AppKit 程序。合并保留了各自的界面与账号读取方式。
+[sunfhs](https://github.com/sunfhs) 独立维护，与 OpenAI、Anthropic 和 Google 无隶属关系。[MIT 许可](LICENSE) 适用于 Windows 组件。Mac 源码与图形保留原作者权利，具体范围见 NOTICE。
 
-Windows 复用本机 Codex 登录信息读取官方服务；Mac 使用本机 `codex app-server`，保留本地日志回退。账号凭据、缓存、聊天记录均不随本项目发布。Mac 诊断输出可能含本机路径，公开前请检查。
-
-Windows 来源：[upstream-ray/codex-usage-monitor](https://github.com/upstream-ray/codex-usage-monitor)；Mac 来源：[orangeshushu/CodexVisual](https://github.com/orangeshushu/CodexVisual)，合入 sunfhs 的菜单栏定制。原 Mac 仓库保留为历史备份。许可范围与来源见 [NOTICE.md](NOTICE.md)，Mac 原说明见 [macos/README.upstream.md](macos/README.upstream.md)。
-
-本项目与 OpenAI 无隶属关系。详细的 Windows 安装、卸载说明见 [Windows 文档](docs/windows.md)；原 Mac 安装记录见 [macos/INSTALLATION.md](macos/INSTALLATION.md)。
+[upstream-ray/codex-usage-monitor](https://github.com/upstream-ray/codex-usage-monitor) · [orangeshushu/CodexVisual](https://github.com/orangeshushu/CodexVisual) · [NOTICE](NOTICE.md)

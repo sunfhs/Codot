@@ -1,4 +1,8 @@
-# Attribution
+# Codot · Attribution and license scope
+
+[Project overview](README.md) · [Windows license](LICENSE) · [Provider artwork](src/icons/providers/README.md) · [Original Mac documentation](macos/README.upstream.md)
+
+The 2.0 screenshots illustrate preview builds. The following notices describe the origins and licensing of the published components. Codot is independent of OpenAI, Anthropic and Google. Product names and trademarks belong to their respective owners.
 
 Codot is an independent personal project maintained by sunfhs. Its platform implementations are derived from the upstream projects listed below; this repository does not claim that all code or artwork was created from scratch, or remove any upstream rights.
 
@@ -20,4 +24,4 @@ The `macos/` app is imported from sunfhs/codex-quota-menubar commit `59fbe995da4
 
 Upstream: https://github.com/orangeshushu/CodexVisual
 
-The imported macOS snapshot does not include a LICENSE file. Its code and artwork retain their original copyright; the root MIT license applies to the Windows component and does not relicense the imported macOS source or grant additional rights to it. Check upstream permissions before further redistribution. The integration adds Japanese localization, unified release links, tests and packaging without publishing local credentials, caches or account screenshots.
+The imported macOS snapshot does not include a LICENSE file. Its code and artwork retain their original copyright; the root MIT license applies to the Windows component and does not relicense the imported macOS source or grant additional rights to it. Check upstream permissions before further redistribution. The integration adds Japanese localization, unified release links, tests and packaging without publishing login credentials or caches.

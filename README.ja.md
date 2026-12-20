@@ -1,87 +1,95 @@
-<p align="center">
-  <img src=".github/codex-usage-icon.png" width="112" height="112" alt="Codot app icon">
-</p>
+<p align="center"><img src=".github/codex-usage-icon.png" width="76" alt="Codot"></p>
 <h1 align="center">Codot</h1>
-<p align="center"><strong>Codex の残り利用枠と回復時刻を、ひと目で。</strong><br>Windows taskbar · macOS menu bar</p>
+<p align="center"><strong>メニューバーやタスクバーで、利用枠の残りとリセット時刻を確認できます。</strong></p>
 <p align="center">
-  <a href="https://github.com/sunfhs/codot/releases/latest"><img src="https://img.shields.io/github/v/release/sunfhs/codot?style=flat-square" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS-2878c8?style=flat-square" alt="Windows and macOS">
+  <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a>
+  &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/tag/v1.1.0">公開版ダウンロード · v1.1.0</a>
 </p>
+
 <p align="center">
-  <a href="https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-windows-x64.zip">Windows 版</a> ·
-  <a href="https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-arm64.zip">Mac · Apple Silicon</a> ·
-  <a href="https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-x64.zip">Mac · Intel</a>
+  <a href="docs/images/codot-macos.png"><img src="docs/images/codot-macos.png" width="34%" alt="macOS · 残り"></a>
+  <a href="docs/images/codot-windows.png"><img src="docs/images/codot-windows.png" width="63%" alt="Windows · 使用済み"></a>
 </p>
-<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">中文</a> · <a href="README.ja.md">日本語</a></p>
+<p align="center"><strong>Codot 2.0 のプレビュー</strong><br>macOS · 残り &nbsp; · &nbsp; Windows · 使用済み</p>
 
-[sunfhs](https://github.com/sunfhs) が独立してメンテナンスする個人プロジェクトです。Windows と macOS の実装は既存プロジェクトを基に調整しており、出典とライセンスの範囲は [NOTICE.md](NOTICE.md) に記載しています。
+GPT の 5 時間枠に注目してください。左の Mac では **残り 79%**、右の Windows では **使用済み 21%** と表示しています。画像をクリックすると拡大できます。
 
-**Windows のタスクバーと macOS のメニューバー**に Codex の利用枠を常時表示します。ソースコードとダウンロード先を一つにまとめました。
+> **2.0 のソース**　Windows 2.0.3 は `windows/codot-2.0.3`、macOS 2.0.5 は `macos/codot-2` にあります。既定のブランチは Windows beta.11 と Mac 1.1.0 です。 [2.0 のブランチとソース一覧](docs/implementation.md)
 
-```text
-5h  ━━━━━━━───  55%  20:37
-7d  ━━━━━━━━━─  93%  10/27
-```
+[ガイド（中国語）](docs/README.md) · [Windows](docs/windows.md) · [Mac](macos/INSTALLATION.md) · [画面の見方](docs/design.md) · [仕組み](docs/implementation.md) · [変更履歴](CHANGELOG.md)
 
-数値は**残りの利用枠**です。回復時刻はパソコンの現地時間で、5時間枠は `HH:mm`、週間枠は `MM/dd` と表示します。上記は表示例です。実際にはこのパソコンでログイン中のアカウントから取得します。利用枠の回復はサービス側のスケジュールに従います。
+## 2.0 の使い方
 
-## ダウンロードとインストール
+1. **サービスを選ぶ。** この端末で Codex や Claude Code にログインし、Codot の「サービス」で表示したい項目を有効にします。Antigravity の利用枠を確認するには、アプリを起動したままにしてください。
+2. **常に表示する項目を選ぶ。** メニューバーまたはタスクバーの利用枠をクリックし、サービス横のピンを押します。左のハンドルをドラッグすると並べ替えられます。表示名を変えてもアカウントは切り替わりません。
+3. **表示を切り替える。** 外観の設定で残りと使用済みを切り替え、幅も調整できます。設定は Windows では右クリック、Mac ではメニューバーから開きます。日本語、中国語、英語に対応しています。
 
-[最新版 — 全プラットフォーム](https://github.com/sunfhs/codot/releases/latest)
+**時刻の見方**　`5h` は 5 時間枠、`7d` は週間枠です。各行の右端には次のリセット時刻を端末の現地時間で表示します。サービスごとに下段に表示される時刻はデータの取得時刻です。`—` は値を取得できなかったことを示し、`0%` とは区別しています。
+
+## 利用状況の取得方法
+
+| サービス | 取得元 | 表示内容 |
+| --- | --- | --- |
+| GPT | 端末でログイン中の Codex。Mac はローカルの `codex app-server`、Windows はアカウントの利用状況を参照します。 | アカウントから取得できた期間を表示します。アカウント切り替え後は取得元と時刻をご確認ください。 |
+| Claude | Claude Code のオンライン情報を優先し、利用できる場合は Claude デスクトップ版の記録も使います。 | 自動照会は最短 5 分間隔です。記録には元の取得時刻を表示し、リセット時刻は推測しません。 |
+| Antigravity | 言語サーバーの署名、プロセス、待受ポートを確認し、端末内のループバック接続で照会します。 | Gemini と Claude/GPT は Antigravity 内の別々の利用枠です。単独契約の利用枠とは別です。固定表示には Gemini を使います。 |
+
+利用枠の確認のためにモデルへプロンプトを送信することはありません。オンライン照会では各サービスに接続し、レート制限中は再試行を待ちます。ログイン情報を端末間で同期することはありません。
+
+<details>
+<summary><strong>表示が更新されないとき</strong></summary>
+
+- **Claude が過去の記録を表示している場合**　取得時刻を確認し、Claude デスクトップ版の使用状況を開きます。Mac では「今すぐ更新」からキーチェーンへのアクセスを許可できます。認証が取り消された場合は Claude Code に再ログインしてください。
+- **Antigravity が横線の場合**　公式アプリを起動して次の更新を待ちます。時刻だけが空欄の場合は、アプリがリセット時刻を返していません。
+- **割合が逆に見える場合**　残りと使用済みのどちらを表示しているか、モデルのグループとアカウントを確認し、同時刻の値を比べてください。
+
+</details>
+
+## ダウンロードとインストール · v1.1.0
+
+端末で Codex にログインし、ZIP を展開して下記のインストーラーを実行します。このバージョンは Codex 専用で、ログイン時に自動起動します。
 
 | 対応環境 | ダウンロード | インストール |
 | --- | --- | --- |
-| Windows 10/11 x64 | [Windows 版をダウンロード](https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-windows-x64.zip) | 展開後 `install.cmd` をダブルクリック |
-| Apple Silicon Mac、macOS 13以降 | [Mac · Apple Silicon 版](https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-arm64.zip) | 展開後 `Install.command` をダブルクリック |
-| Intel Mac、macOS 13以降 | [Mac · Intel 版](https://github.com/sunfhs/codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-x64.zip) | 展開後 `Install.command` をダブルクリック |
+| Windows 10/11 x64 | [Windows 版をダウンロード](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-windows-x64.zip) | 展開後 `install.cmd` をダブルクリック |
+| Apple Silicon Mac、macOS 13以降 | [Mac · Apple Silicon 版](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-arm64.zip) | 展開後 `Install.command` をダブルクリック |
+| Intel Mac、macOS 13以降 | [Mac · Intel 版](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-x64.zip) | 展開後 `Install.command` をダブルクリック |
 
-先に同じパソコンの Codex / ChatGPT でログインしてください。インストーラーはログイン時の自動起動を設定します。Windows は現在のユーザーのフォルダーに、Mac は `~/Applications/CodexVisual.app` にインストールします。Mac の既存設定は引き継ぎ、旧アプリは `~/Applications/CodexVisual-backups/` に保存します。古い `/Applications` のアプリを権限の関係で移動できない場合は、Finder でバックアップしてから移動してください。
+[配布ページ](https://github.com/sunfhs/Codot/releases/tag/v1.1.0) に SHA-256 チェックサムがあります。Windows 版は未署名、Mac 版はアドホック署名で Apple の公証は受けていません。旧 Mac 版のインストール先は `~/Applications/CodexVisual.app` です。同名のアプリが移動される場合があるため、別の同名アプリをお使いの方は事前にパスをご確認ください。
 
-SHA-256 チェックサムを同梱しています。Windows 版は未署名です。Mac 版は ad-hoc 署名で、Developer ID による公証はありません。初回起動が制限される場合は、下記の方法でローカルビルドできます。Gatekeeper の無効化は不要です。
+## 実装とビルド
 
-## 外観と言語
+各 OS のアプリが期間ごとの割合、リセット時刻、取得元、取得時刻をまとめて表示します。残りと使用済みの切り替えでは再照会しません。
 
-- Windows：元の幅・高さの1/2、透明背景、タスクバー中央に配置。GPT マークと回復時刻の後ろの文言を省略。[スクリーンショットと調整履歴](docs/design.md)。
-- Mac：高さ22 ptのネイティブな2行表示、緑のバー、ライト・ダーク表示に対応する文字色。空きスペースが少ないと折りたたみ領域に入る場合があります。
-- 既定の更新間隔は60秒。取得できない枠は `--`。Windows は古いデータに `*` を付け、Mac は期限切れ・過去の値を `--` と表示します。
-- Windows は右クリック → **言語**、Mac は2行の数値をクリック → **言語**。中文 / 日本語 / English を選択すると保存されます。システム言語にも追従できます。
-- 言語を切り替えても、残りの割合と現地時間による回復時刻は変わりません。
-- Mac の「更新を確認」は統合後のリリースページを開きます。新しいパッケージを手動でインストールしてください。
+- **Windows · Rust / Win32**　[利用状況の取得](src/poller.rs) → [サービス別の更新管理](src/provider_poll.rs) → [タスクバーとパネル](src/window.rs)。[Windows beta.11 の説明（中国語）](docs/windows-beta.zh-CN.md)
+- **macOS · Swift / AppKit**　[Mac 1.1.0 のコード](macos/Sources/CodexVisual/main.swift) で `account/rateLimits/read` を呼び出し、期間ごとにデータを整理してメニューバーに描画します。[ビルドスクリプト](macos/scripts/build_app.sh)
 
-### Windows
+<details>
+<summary>リポジトリのルートから各 OS の 2.0 ブランチをビルドする</summary>
 
-![Windows の表示例](docs/images/half-size-centered.png)
-
-### macOS
-
-![macOS メニューバーに常時表示される2行の利用枠](docs/images/macos-menu-bar.png)
-
-*macOS での実際の動作画面です。利用枠の数値は撮影時点のものです。*
-
-## ビルドと検証
-
-Windows：Rust stable と Visual Studio C++ Build Tools。
+**Windows** · Rust stable + Visual Studio C++ Build Tools
 
 ```powershell
+git switch windows/codot-2.0.3
 cargo test --release --locked
 cargo build --release --locked
-.\scripts\package.ps1
 ```
 
-Mac：Xcode Command Line Tools、Swift 6以降。
+**macOS** · Xcode Command Line Tools + Swift 6
 
 ```sh
+git switch macos/codot-2
 cd macos
 bash scripts/build_app.sh
 bash scripts/test_quota_reader.sh
-bash scripts/test_menubar.sh
-bash scripts/install.command
+bash scripts/test_menubar.sh --names
+bash scripts/package.sh
 ```
 
-GitHub Actions で Windows、Apple Silicon、Intel をそれぞれビルド・検証し、同じリリースにパッケージを公開します。
+</details>
 
-## ソースとプライバシー
+## クレジットとライセンス
 
-`src/` は Windows の Rust/Win32 アプリ、`macos/` は Swift/AppKit アプリです。各プラットフォームのネイティブ UI と取得処理を保持しています。Windows はローカルの Codex ログイン情報を使って公式サービスを読み取り、Mac はローカルの `codex app-server` とログを使います。ログイン情報・キャッシュ・会話履歴は公開しません。診断結果にはローカルパスが含まれる場合があるため、共有前に確認してください。
+[sunfhs](https://github.com/sunfhs) が管理する個人プロジェクトです。OpenAI、Anthropic、Google との提携関係はありません。[MIT ライセンス](LICENSE) は Windows 部分に適用されます。Mac のソースと画像の権利は原作者に帰属します。詳しくは NOTICE をご覧ください。
 
-Windows の原作は [upstream-ray/codex-usage-monitor](https://github.com/upstream-ray/codex-usage-monitor)、Mac の原作は [orangeshushu/CodexVisual](https://github.com/orangeshushu/CodexVisual) です。Mac には sunfhs のメニューバー調整を統合しました。旧 Mac リポジトリは履歴のバックアップとして保持しています。出典とライセンスの適用範囲は [NOTICE.md](NOTICE.md)、原作の説明は [macos/README.upstream.md](macos/README.upstream.md) を参照してください。OpenAI とは関係のないコミュニティプロジェクトです。
+[upstream-ray/codex-usage-monitor](https://github.com/upstream-ray/codex-usage-monitor) · [orangeshushu/CodexVisual](https://github.com/orangeshushu/CodexVisual) · [NOTICE](NOTICE.md)
