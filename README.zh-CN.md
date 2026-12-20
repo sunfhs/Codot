@@ -3,18 +3,21 @@
 <p align="center"><strong>在 Mac 菜单栏和 Windows 任务栏看额度，还能用多少、何时重置，一眼就知道。</strong></p>
 <p align="center">
   <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a>
-  &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/tag/v1.1.0">下载 v1.1.0</a>
+  &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/tag/v2.0.3">下载 2.0</a>
+</p>
+<p align="center">
+  <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.3-windows-x64.zip">Windows x64 · 2.0.3</a> &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-arm64.zip">Mac Apple Silicon · 2.0.5</a> &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-x64.zip">Mac Intel · 2.0.5</a>
 </p>
 
 <p align="center">
   <a href="docs/images/codot-macos.png"><img src="docs/images/codot-macos.png" width="34%" alt="macOS 显示剩余"></a>
   <a href="docs/images/codot-windows.png"><img src="docs/images/codot-windows.png" width="63%" alt="Windows 显示已用"></a>
 </p>
-<p align="center"><strong>Codot 2.0 实机预览</strong><br>macOS 显示剩余 &nbsp; · &nbsp; Windows 显示已用</p>
+<p align="center"><strong>Codot 2.0</strong><br>macOS 显示剩余 &nbsp; · &nbsp; Windows 显示已用</p>
 
 截图里，GPT 的 5 小时额度在 Mac 上显示 **剩余 79%**，在 Windows 上显示 **已用 21%**。两张图采用了不同的显示方式。点开图片可查看原图。
 
-> **版本说明**　上图是 2.0 的多服务面板。[公开下载的 v1.1.0](https://github.com/sunfhs/Codot/releases/tag/v1.1.0) 只显示 Codex 额度。公开源码与截图中的版本也有差异。
+**[Fork、构建与二次开发](CONTRIBUTING.md)** · [Windows](src/) · [macOS](macos/Sources/Codot/) · [SHA-256](https://github.com/sunfhs/Codot/releases/tag/v2.0.3)
 
 [使用指南](docs/README.md) · [Windows 安装与卸载](docs/windows.md) · [Mac 安装与卸载](macos/INSTALLATION.md) · [面板图解](docs/design.md) · [实现路径](docs/implementation.md) · [版本记录](CHANGELOG.md)
 
@@ -45,33 +48,34 @@ Codot 不发送聊天提示来测额度。在线查询会访问对应服务，�
 
 </details>
 
-## 下载与安装 · v1.1.0
+## 下载 2.0
 
-先在本机登录 Codex，再按平台解压安装。此版本仅支持 Codex，安装后随登录启动。
+先退出旧版并完整解压 ZIP。Windows 双击 `install.cmd` 安装并随登录启动，或直接运行 `Codot.exe` 使用便携版。Mac 双击 `Install Codot.command`。
 
 | 平台 | 下载包 | 安装 |
 | --- | --- | --- |
-| Windows 10/11 x64 | [下载 Windows 版](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-windows-x64.zip) | 解压后双击 `install.cmd` |
-| Mac（Apple Silicon）macOS 13+ | [下载 Mac · Apple Silicon 版](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-arm64.zip) | 解压后双击 `Install.command` |
-| Mac（Intel）macOS 13+ | [下载 Mac · Intel 版](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-x64.zip) | 解压后双击 `Install.command` |
+| Windows 10/11 x64 | [下载 Windows 版](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.3-windows-x64.zip) | 解压后双击 `install.cmd` |
+| Mac（Apple Silicon）macOS 13+ | [下载 Mac · Apple Silicon 版](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-arm64.zip) | 解压后双击 `Install Codot.command` |
+| Mac（Intel）macOS 13+ | [下载 Mac · Intel 版](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-x64.zip) | 解压后双击 `Install Codot.command` |
 
-[发布页](https://github.com/sunfhs/Codot/releases/tag/v1.1.0) 提供 SHA-256 校验文件。Windows 程序未签名，Mac 程序使用临时签名，未经 Apple 公证。旧版 Mac 安装器使用 `~/Applications/CodexVisual.app`，并可能移动同名应用。若已安装独立的同名应用，请先核对路径。
+Windows 程序未签名，Mac 使用临时签名且未经 Apple 公证。安装前请用对应的 SHA-256 文件核对下载包。 [Release · SHA-256](https://github.com/sunfhs/Codot/releases/tag/v2.0.3)
 
 ## 实现路径与本地构建
 
 两端各自读取额度，再将每个周期的百分比、重置时间、来源和采样时间交给原生界面。切换剩余与已用只改变显示，不触发新查询。
 
-- **Windows · Rust / Win32**　[读取额度](src/poller.rs) → [调度服务](src/provider_poll.rs) → [任务栏和展开面板](src/window.rs)。[公开测试版说明](docs/windows-beta.zh-CN.md)
-- **macOS · Swift / AppKit**　[公开版入口](macos/Sources/CodexVisual/main.swift) 通过 `account/rateLimits/read` 读取额度，解析时间窗口并绘制菜单栏。[构建脚本](macos/scripts/build_app.sh)
+- **Windows · Rust / Win32**　[读取额度](src/poller.rs) → [调度服务](src/provider_poll.rs) → [任务栏和展开面板](src/window.rs)。[Windows 使用说明](docs/windows-beta.zh-CN.md)
+- **macOS · Swift / AppKit**　[Mac 入口](macos/Sources/Codot/main.swift) 通过 `account/rateLimits/read` 读取额度，解析时间窗口并绘制菜单栏。[构建脚本](macos/scripts/build_app.sh)
 
 <details>
-<summary>从公开源码构建当前分支</summary>
+<summary>从源码构建 2.0</summary>
 
 **Windows** · Rust stable + Visual Studio C++ Build Tools
 
 ```powershell
 cargo test --release --locked
 cargo build --release --locked
+.\scripts\package.ps1
 ```
 
 **macOS** · Xcode Command Line Tools + Swift 6
@@ -80,7 +84,8 @@ cargo build --release --locked
 cd macos
 bash scripts/build_app.sh
 bash scripts/test_quota_reader.sh
-bash scripts/test_menubar.sh
+bash scripts/test_menubar.sh --names
+bash scripts/package.sh
 ```
 
 </details>

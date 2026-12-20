@@ -3,18 +3,21 @@
 <p align="center"><strong>See how much quota you have left and when it resets, right in your menu bar or taskbar.</strong></p>
 <p align="center">
   <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a>
-  &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/tag/v1.1.0">Download v1.1.0</a>
+  &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/tag/v2.0.3">Download 2.0</a>
+</p>
+<p align="center">
+  <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.3-windows-x64.zip">Windows x64 · 2.0.3</a> &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-arm64.zip">Mac Apple Silicon · 2.0.5</a> &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-x64.zip">Mac Intel · 2.0.5</a>
 </p>
 
 <p align="center">
   <a href="docs/images/codot-macos.png"><img src="docs/images/codot-macos.png" width="34%" alt="macOS · Remaining"></a>
   <a href="docs/images/codot-windows.png"><img src="docs/images/codot-windows.png" width="63%" alt="Windows · Used"></a>
 </p>
-<p align="center"><strong>Codot 2.0 preview</strong><br>macOS · Remaining &nbsp; · &nbsp; Windows · Used</p>
+<p align="center"><strong>Codot 2.0</strong><br>macOS · Remaining &nbsp; · &nbsp; Windows · Used</p>
 
 The two screenshots show the same five-hour GPT allowance from opposite ends. On the left, **79% remains**. On the right, **21% has been used**. Click either image for the full-size view.
 
-> **Which version can I get?** The multi-service panel above is a 2.0 preview. The [public v1.1.0 downloads](https://github.com/sunfhs/Codot/releases/tag/v1.1.0) track Codex only. The public source tree also differs from the builds shown here.
+**[Fork, build and modify Codot](CONTRIBUTING.md)** · [Windows](src/) · [macOS](macos/Sources/Codot/) · [SHA-256](https://github.com/sunfhs/Codot/releases/tag/v2.0.3)
 
 [Documentation (中文)](docs/README.md) · [Windows (中文)](docs/windows.md) · [Mac (中文)](macos/INSTALLATION.md) · [Panel guide (中文)](docs/design.md) · [Implementation (中文)](docs/implementation.md) · [Changelog](CHANGELOG.md)
 
@@ -45,33 +48,34 @@ Codot does not send model prompts to measure usage. Online checks contact the re
 
 </details>
 
-## Download and install · v1.1.0
+## Download 2.0
 
-Sign in to Codex locally, extract the archive and run the installer below. This Codex-only release starts at login.
+Quit the previous version. Extract the entire ZIP. On Windows, run `install.cmd` for startup at login or open `Codot.exe` for portable use. On Mac, run `Install Codot.command`.
 
 | Platform | Package | Installation |
 | --- | --- | --- |
-| Windows 10/11 x64 | [Download for Windows](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-windows-x64.zip) | Extract and double-click `install.cmd` |
-| Apple Silicon Mac, macOS 13+ | [Download for Apple Silicon Mac](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-arm64.zip) | Extract and double-click `Install.command` |
-| Intel Mac, macOS 13+ | [Download for Intel Mac](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-x64.zip) | Extract and double-click `Install.command` |
+| Windows 10/11 x64 | [Download for Windows](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.3-windows-x64.zip) | Extract and double-click `install.cmd` |
+| Apple Silicon Mac, macOS 13+ | [Download for Apple Silicon Mac](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-arm64.zip) | Extract and double-click `Install Codot.command` |
+| Intel Mac, macOS 13+ | [Download for Intel Mac](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-x64.zip) | Extract and double-click `Install Codot.command` |
 
-[Release assets](https://github.com/sunfhs/Codot/releases/tag/v1.1.0) include SHA-256 checksums. Windows binaries are unsigned. Mac builds are ad-hoc signed and not notarized. The older Mac installer uses `~/Applications/CodexVisual.app` and may move existing copies with that name. Check the paths first if you use another app by that name.
+Windows binaries are unsigned. Mac builds are ad-hoc signed and not notarized. Check the SHA-256 file for your ZIP before installation. [Release · SHA-256](https://github.com/sunfhs/Codot/releases/tag/v2.0.3)
 
 ## Implementation and builds
 
 Each native app pairs the percentage for a quota window with its reset time, source and sample time. Switching between used and remaining changes the display without making another request.
 
-- **Windows · Rust / Win32**　[Account reader](src/poller.rs) → [per-service scheduling](src/provider_poll.rs) → [taskbar and flyout](src/window.rs). [Public beta notes in Chinese](docs/windows-beta.zh-CN.md)
-- **macOS · Swift / AppKit**　The [public Mac implementation](macos/Sources/CodexVisual/main.swift) calls `account/rateLimits/read`, identifies the quota windows and draws the menu bar item. [Build script](macos/scripts/build_app.sh)
+- **Windows · Rust / Win32**　[Account reader](src/poller.rs) → [per-service scheduling](src/provider_poll.rs) → [taskbar and flyout](src/window.rs). [Windows guide (Chinese)](docs/windows-beta.zh-CN.md)
+- **macOS · Swift / AppKit**　The [Mac implementation](macos/Sources/Codot/main.swift) calls `account/rateLimits/read`, identifies the quota windows and draws the menu bar item. [Build script](macos/scripts/build_app.sh)
 
 <details>
-<summary>Build the public branch locally</summary>
+<summary>Build 2.0 locally</summary>
 
 **Windows** · Rust stable + Visual Studio C++ Build Tools
 
 ```powershell
 cargo test --release --locked
 cargo build --release --locked
+.\scripts\package.ps1
 ```
 
 **macOS** · Xcode Command Line Tools + Swift 6
@@ -80,7 +84,8 @@ cargo build --release --locked
 cd macos
 bash scripts/build_app.sh
 bash scripts/test_quota_reader.sh
-bash scripts/test_menubar.sh
+bash scripts/test_menubar.sh --names
+bash scripts/package.sh
 ```
 
 </details>

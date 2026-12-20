@@ -3,18 +3,21 @@
 <p align="center"><strong>メニューバーやタスクバーで、利用枠の残りとリセット時刻を確認できます。</strong></p>
 <p align="center">
   <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a>
-  &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/tag/v1.1.0">ダウンロード v1.1.0</a>
+  &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/tag/v2.0.3">2.0 をダウンロード</a>
+</p>
+<p align="center">
+  <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.3-windows-x64.zip">Windows x64 · 2.0.3</a> &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-arm64.zip">Mac Apple Silicon · 2.0.5</a> &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-x64.zip">Mac Intel · 2.0.5</a>
 </p>
 
 <p align="center">
   <a href="docs/images/codot-macos.png"><img src="docs/images/codot-macos.png" width="34%" alt="macOS · 残り"></a>
   <a href="docs/images/codot-windows.png"><img src="docs/images/codot-windows.png" width="63%" alt="Windows · 使用済み"></a>
 </p>
-<p align="center"><strong>Codot 2.0 のプレビュー</strong><br>macOS · 残り &nbsp; · &nbsp; Windows · 使用済み</p>
+<p align="center"><strong>Codot 2.0</strong><br>macOS · 残り &nbsp; · &nbsp; Windows · 使用済み</p>
 
 GPT の 5 時間枠に注目してください。左の Mac では **残り 79%**、右の Windows では **使用済み 21%** と表示しています。画像をクリックすると拡大できます。
 
-> **公開版について**　上の画像は複数のサービスに対応した 2.0 の画面です。[配布中の v1.1.0](https://github.com/sunfhs/Codot/releases/tag/v1.1.0) は Codex 専用です。公開ソースも画像のバージョンとは異なります。
+**[Fork・ビルド・カスタマイズ](CONTRIBUTING.md)** · [Windows](src/) · [macOS](macos/Sources/Codot/) · [SHA-256](https://github.com/sunfhs/Codot/releases/tag/v2.0.3)
 
 [ガイド（中国語）](docs/README.md) · [Windows](docs/windows.md) · [Mac](macos/INSTALLATION.md) · [画面の見方](docs/design.md) · [仕組み](docs/implementation.md) · [変更履歴](CHANGELOG.md)
 
@@ -45,33 +48,34 @@ GPT の 5 時間枠に注目してください。左の Mac では **残り 79%*
 
 </details>
 
-## ダウンロードとインストール · v1.1.0
+## 2.0 をダウンロード
 
-端末で Codex にログインし、ZIP を展開して下記のインストーラーを実行します。このバージョンは Codex 専用で、ログイン時に自動起動します。
+旧版を終了し、ZIP をすべて展開してください。Windows では `install.cmd` でインストールするとログイン時に自動起動します。ポータブル版は `Codot.exe` を直接実行します。Mac では `Install Codot.command` を開きます。
 
 | 対応環境 | ダウンロード | インストール |
 | --- | --- | --- |
-| Windows 10/11 x64 | [Windows 版をダウンロード](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-windows-x64.zip) | 展開後 `install.cmd` をダブルクリック |
-| Apple Silicon Mac、macOS 13以降 | [Mac · Apple Silicon 版](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-arm64.zip) | 展開後 `Install.command` をダブルクリック |
-| Intel Mac、macOS 13以降 | [Mac · Intel 版](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-x64.zip) | 展開後 `Install.command` をダブルクリック |
+| Windows 10/11 x64 | [Windows 版をダウンロード](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.3-windows-x64.zip) | 展開後 `install.cmd` をダブルクリック |
+| Apple Silicon Mac、macOS 13以降 | [Mac · Apple Silicon 版](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-arm64.zip) | 展開後 `Install Codot.command` をダブルクリック |
+| Intel Mac、macOS 13以降 | [Mac · Intel 版](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-x64.zip) | 展開後 `Install Codot.command` をダブルクリック |
 
-[配布ページ](https://github.com/sunfhs/Codot/releases/tag/v1.1.0) に SHA-256 チェックサムがあります。Windows 版は未署名、Mac 版はアドホック署名で Apple の公証は受けていません。旧 Mac 版のインストール先は `~/Applications/CodexVisual.app` です。同名のアプリが移動される場合があるため、別の同名アプリをお使いの方は事前にパスをご確認ください。
+Windows 版は未署名、Mac 版はアドホック署名で未公証です。インストール前に ZIP の SHA-256 を確認してください。 [Release · SHA-256](https://github.com/sunfhs/Codot/releases/tag/v2.0.3)
 
 ## 実装とビルド
 
 各 OS のアプリが期間ごとの割合、リセット時刻、取得元、取得時刻をまとめて表示します。残りと使用済みの切り替えでは再照会しません。
 
-- **Windows · Rust / Win32**　[利用状況の取得](src/poller.rs) → [サービス別の更新管理](src/provider_poll.rs) → [タスクバーとパネル](src/window.rs)。[公開ベータ版の説明（中国語）](docs/windows-beta.zh-CN.md)
-- **macOS · Swift / AppKit**　[公開版のコード](macos/Sources/CodexVisual/main.swift) で `account/rateLimits/read` を呼び出し、期間ごとにデータを整理してメニューバーに描画します。[ビルドスクリプト](macos/scripts/build_app.sh)
+- **Windows · Rust / Win32**　[利用状況の取得](src/poller.rs) → [サービス別の更新管理](src/provider_poll.rs) → [タスクバーとパネル](src/window.rs)。[Windows の使い方（中国語）](docs/windows-beta.zh-CN.md)
+- **macOS · Swift / AppKit**　[Mac のコード](macos/Sources/Codot/main.swift) で `account/rateLimits/read` を呼び出し、期間ごとにデータを整理してメニューバーに描画します。[ビルドスクリプト](macos/scripts/build_app.sh)
 
 <details>
-<summary>公開ブランチをローカルでビルドする</summary>
+<summary>2.0 をローカルでビルドする</summary>
 
 **Windows** · Rust stable + Visual Studio C++ Build Tools
 
 ```powershell
 cargo test --release --locked
 cargo build --release --locked
+.\scripts\package.ps1
 ```
 
 **macOS** · Xcode Command Line Tools + Swift 6
@@ -80,7 +84,8 @@ cargo build --release --locked
 cd macos
 bash scripts/build_app.sh
 bash scripts/test_quota_reader.sh
-bash scripts/test_menubar.sh
+bash scripts/test_menubar.sh --names
+bash scripts/package.sh
 ```
 
 </details>

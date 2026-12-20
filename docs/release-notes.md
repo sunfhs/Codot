@@ -1,33 +1,27 @@
-# Codot v1.1.0 · Windows & macOS
+# Codot 2.0 · Windows 2.0.3 & macOS 2.0.5
 
-[English](https://github.com/sunfhs/Codot/blob/main/README.md) · [简体中文](https://github.com/sunfhs/Codot/blob/main/README.zh-CN.md) · [日本語](https://github.com/sunfhs/Codot/blob/main/README.ja.md) · [Changelog](https://github.com/sunfhs/Codot/blob/main/CHANGELOG.md)
+[English](https://github.com/sunfhs/Codot/blob/main/README.md) · [简体中文](https://github.com/sunfhs/Codot/blob/main/README.zh-CN.md) · [日本語](https://github.com/sunfhs/Codot/blob/main/README.ja.md) · [Fork & build](https://github.com/sunfhs/Codot/blob/main/CONTRIBUTING.md)
 
-**Codex only · 仅支持 Codex · Codex 専用**
+| Download · 下载 · ダウンロード | Install · 安装 · インストール |
+| --- | --- |
+| [Windows 10/11 x64 · 2.0.3](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.3-windows-x64.zip) | `install.cmd` · Portable / 便携版 / ポータブル版 `Codot.exe` |
+| [Mac · Apple Silicon · 2.0.5](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-arm64.zip) | macOS 13+ · `Install Codot.command` |
+| [Mac · Intel · 2.0.5](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-x64.zip) | macOS 13+ · `Install Codot.command` |
 
-The multi-service screenshots on the project page show a separate 2.0 preview.
+## 中文
 
-| Platform · 平台 · 環境 | ZIP | Run after extraction · 解压后运行 · 展開後に実行 |
-| --- | --- | --- |
-| Windows 10/11 x64 | [Windows x64](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-windows-x64.zip) | `install.cmd` |
-| macOS 13+ · Apple Silicon | [Mac arm64](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-arm64.zip) | `Install.command` |
-| macOS 13+ · Intel | [Mac x64](https://github.com/sunfhs/Codot/releases/download/v1.1.0/codex-usage-compact-v1.1.0-macos-x64.zip) | `Install.command` |
+单击任务栏或菜单栏查看 GPT、Claude 和 Antigravity 的额度。可以固定、排序、改名和切换剩余或已用。面板同时显示采样来源、时间和可用的重置时间。Antigravity 的 Gemini 和 Claude/GPT 分组各自显示。
+
+退出旧版，核对 ZIP 对应的 SHA-256 后完整解压。Windows 程序未签名，Mac 使用临时签名，未经 Apple 公证。Intel 版在 Apple 芯片 Mac 上交叉编译，未在 Intel 真机运行。Claude 快照可能滞后，Antigravity 需要本机客户端运行。源码与构建说明均已公开。
 
 ## English
 
-Sign in to Codex on this computer. The taskbar or menu bar shows the remaining five-hour and weekly allowances with local reset times. This release starts at login and supports English, Chinese and Japanese. The Claude and Antigravity panels shown in the preview are not included.
+Click to view GPT, Claude and Antigravity usage. Pin, reorder or rename services, switch between used and remaining, and check the source and time of each reading. Antigravity groups appear separately.
 
-Verify the ZIP against its matching SHA-256 file. Windows binaries are unsigned. Mac apps are ad-hoc signed and not notarized. Check for existing apps before installing. The Mac installer moves existing copies named `CodexVisual.app`. The Windows uninstaller removes the shared `CodexUsage` installation directory and a startup entry named `ClaudeCodeUsageMonitor`. Avoid these scripts if they would affect another app.
-
-## 简体中文
-
-先在本机登录 Codex。任务栏或菜单栏显示 5 小时和每周剩余额度，以及本地重置时间。安装后随登录启动，支持中英日三种语言。首页预览中的 Claude 和 Antigravity 面板不包含在此版本中。
-
-请核对 ZIP 和对应的 SHA-256 校验文件。Windows 程序未签名，Mac 程序使用临时签名，未经 Apple 公证。Mac 安装器会移动同名的 `CodexVisual.app`。Windows 卸载器会删除共享的 `CodexUsage` 安装目录和 `ClaudeCodeUsageMonitor` 启动项。若会影响独立应用，请勿运行相关脚本。
-
-[Windows 安装与卸载](https://github.com/sunfhs/Codot/blob/main/docs/windows.md) · [Mac 安装与卸载](https://github.com/sunfhs/Codot/blob/main/macos/INSTALLATION.md)
+Quit earlier versions, verify the ZIP with its SHA-256 file and extract all files. Windows binaries are unsigned. Mac builds are ad-hoc signed and not notarized. Intel was cross-compiled and has not been run on Intel hardware. Claude Desktop snapshots can lag. Antigravity requires its local client to be running.
 
 ## 日本語
 
-この端末で Codex にログインしてください。タスクバーまたはメニューバーに 5 時間枠と週間枠の残り、現地時間でのリセット時刻が表示されます。ログイン時に自動起動し、日本語、中国語、英語に対応します。プレビューの Claude と Antigravity は含まれません。
+タスクバーやメニューバーで GPT、Claude、Antigravity の利用枠を確認できます。固定、並べ替え、名前変更、残りと使用済みの切り替えに対応し、取得元と時刻も表示します。
 
-ZIP の SHA-256 を確認してください。Windows 版は未署名、Mac 版はアドホック署名で未公証です。Mac のインストーラーは既存の `CodexVisual.app` を移動します。Windows のアンインストーラーは共有の `CodexUsage` インストール先と `ClaudeCodeUsageMonitor` の自動起動項目を削除します。別のアプリに影響する場合は該当するスクリプトを実行しないでください。
+旧版を終了し、SHA-256 を確認して ZIP を展開してください。Windows 版は未署名、Mac 版はアドホック署名で未公証です。Intel 版はクロスコンパイル済みで実機未検証です。Claude の記録には遅れが生じる場合があります。Antigravity は起動したままにしてください。

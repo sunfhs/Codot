@@ -2,18 +2,16 @@
 
 [Downloads](https://github.com/sunfhs/Codot/releases) · [中文说明](docs/README.md) · [English](README.md) · [日本語](README.ja.md)
 
-## 2.0 preview · Unreleased
+## [Codot 2.0](https://github.com/sunfhs/Codot/releases/tag/v2.0.3) · Windows 2.0.3 and macOS 2.0.5
 
-The [side-by-side screenshots](docs/design.md) show macOS 2.0.5 and Windows 2.0.3. Neither build is included in the public v1.1.0 downloads.
+The [side-by-side screenshots](docs/design.md) show macOS 2.0.5 and Windows 2.0.3.
 
 - Pin one service and click to see GPT, Claude and Antigravity together. Rename or reorder services independently of the pinned item.
 - Switch between used and remaining quota. Compare local reset dates with the timestamp of each reading.
 - See separate Gemini and Claude/GPT limits within Antigravity when the running client reports them.
 - macOS 2.0.5 can show a timestamped Claude Desktop snapshot while Claude Code access is unavailable. Windows 2.0.3 shows per-service sample times and the oldest reading in the flyout.
 
-## Public source · Windows 2.0.0-beta.7
-
-The [Windows source preview](docs/windows-beta.zh-CN.md) supports multiple services, with Gemini weekly usage only for Antigravity. The [public Mac source](macos/README.md) remains on the 1.x implementation.
+Both platforms now build from the same source tree. See [CONTRIBUTING](CONTRIBUTING.md) for native build steps, paths and the original development branches.
 
 ## [1.1.0](https://github.com/sunfhs/Codot/releases/tag/v1.1.0) · Windows and macOS
 

@@ -2,7 +2,7 @@
 
 [使用指南](README.md) · [额度读取与刷新](implementation.md) · [Windows](windows.md) · [macOS](../macos/README.md)
 
-## 2.0 预览中的两种读法
+## 2.0中的两种读法
 
 <p align="center">
   <a href="images/codot-macos.png"><img src="images/codot-macos.png" width="34%" alt="Mac 显示剩余额度"></a>
@@ -20,7 +20,7 @@
 
 **看清 0% 和横线。** 右图 Antigravity 的 Claude/GPT 显示已用 0%，左图显示剩余 100%。两图右侧的横线表示没有重置时间。单独的 Claude 订阅显示在上一组。
 
-**减少打扰。** 2.0 预览版取消了常驻图标的悬停额度提示。主动单击才展开详情。Windows 再次单击或按 Esc 即可收起。
+**减少打扰。** 2.0版取消了常驻图标的悬停额度提示。主动单击才展开详情。Windows 再次单击或按 Esc 即可收起。
 
 ## Windows 1.x 的任务栏设计
 

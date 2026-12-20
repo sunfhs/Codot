@@ -2,19 +2,23 @@
 
 [中文](../README.zh-CN.md) · [English](../README.md) · [日本語](../README.ja.md) · [版本记录](../CHANGELOG.md)
 
-| 你正在看什么 | 可以用哪些功能 | 下一步 |
+## 下载 Codot 2.0
+
+| 平台 | 安装包 | 操作 |
 | --- | --- | --- |
-| [v1.1.0 安装包](https://github.com/sunfhs/Codot/releases/tag/v1.1.0) | Windows 和 Mac 上的 Codex 双行读数 | [Windows 安装与卸载](windows.md) · [Mac 安装与卸载](../macos/INSTALLATION.md) |
-| 公开仓库的源码 | Windows 2.0.0-beta.7 和 Mac 1.x，两个平台的功能有差异 | [Windows 测试版](windows-beta.zh-CN.md) · [Mac 构建](../macos/README.md) |
-| 首页的 2.0 预览 | Mac 2.0.5 和 Windows 2.0.3 的多服务面板 | [面板操作](design.md) · [读取与刷新机制](implementation.md) |
+| Windows 10/11 x64 | [Windows 2.0.3](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.3-windows-x64.zip) | [安装与便携模式](windows.md) |
+| macOS 13+ · Apple 芯片 | [Mac 2.0.5 arm64](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-arm64.zip) | [安装与卸载](../macos/INSTALLATION.md) |
+| macOS 13+ · Intel | [Mac 2.0.5 x64](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-x64.zip) | [安装与卸载](../macos/INSTALLATION.md) |
 
-## 我该下载哪个文件？
+Mac 用户可在「关于本机」查看芯片。请下载对应的 ZIP 和[校验文件](https://github.com/sunfhs/Codot/releases/tag/v2.0.3)。GitHub 自动生成的 Source code 压缩包用于自行编译。
 
-Windows 10/11 x64 选文件名以 `windows-x64.zip` 结尾的安装包。Mac 打开苹果菜单里的「关于本机」，看到 Apple 芯片选 `macos-arm64.zip`，看到 Intel 处理器选 `macos-x64.zip`。GitHub 自动生成的 Source code 压缩包用于自行编译。
+## 使用与修改
 
-## 为什么我安装后只有两行？
+- [面板图解](design.md) · [额度、授权和刷新机制](implementation.md)
+- [Windows 操作说明](windows-beta.zh-CN.md) · [Mac 操作说明](../macos/README.md)
+- [二次开发指南](../CONTRIBUTING.md) · [版本清单](versions.json) · [历史交接记录](HANDOFF.zh-CN.md)
 
-v1.1.0 默认显示 Codex 的 5 小时和每周剩余额度。首页的三服务面板来自 2.0 预览版，公开下载中还没有这两个平台的预览安装包。
+如果仍然只有两行，请检查「服务」中是否已启用其他服务，以及是否还在运行旧版。1.x 的旧安装包只支持 Codex。安装 2.0 前请退出旧程序，避免两个版本同时自启。
 
 ## 读数和官方页面不一致怎么办？
 

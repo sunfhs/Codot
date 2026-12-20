@@ -6,7 +6,7 @@
 
 以 5 小时窗口为例，服务返回已用 21% 时，选择「剩余」会显示 79%。切换显示方向只需计算一次 `100 − 已用百分比`。重置时间来自服务，切换方向、排序、改名或固定服务都不会重新计算额度周期。
 
-| 2.0 预览中的来源 | 请求路径 | 更新条件 |
+| 2.0 数据来源 | 请求路径 | 更新条件 |
 | --- | --- | --- |
 | GPT | macOS 通过本机 Codex 的 `app-server` 请求 `account/rateLimits/read`。Windows 使用本机登录向账号用量服务发起查询。 | 以服务返回的时间窗口为准。没有周额度时，不用其他周期填补。 |
 | Claude Code | 通过本机 Claude Code 授权查询 Anthropic 用量。Mac 通过钥匙串读取授权。 | 在线自动查询至少间隔 5 分钟。限流时按服务要求等待，手动刷新也受限制。 |
@@ -30,16 +30,15 @@ Mac 有可用快照时会标注来源和时间，满 10 分钟标为非实时，
 
 这两组都属于 Antigravity。分组名称无法证明某个具体模型可用，请以客户端模型选择器为准。Codot 按服务返回的剩余比例计算进度，缺少重置时间时显示横线。固定 Antigravity 后，常驻位置显示 Gemini。
 
-## 公开源码索引
+## 源码索引
 
-以下链接指向本仓库公开分支。Windows 公开代码为 2.0.0-beta.7，Mac 公开代码仍为 1.x，均早于首页截图中的实现。
-
-| 环节 | Windows · Rust / Win32 | macOS · Swift / AppKit |
+| 环节 | Windows 2.0.3 · Rust / Win32 | macOS 2.0.5 · Swift / AppKit |
 | --- | --- | --- |
-| 数据读取 | [账号用量](../src/poller.rs) · [本机 Antigravity](../src/anti_local.rs) | [Codex 账号请求与本地回退](../macos/Sources/CodexVisual/main.swift) |
-| 刷新与重试 | [按服务调度](../src/provider_poll.rs) · [重置窗口](../src/quota_refresh.rs) · [限流](../src/retry_after.rs) | [定时器与窗口状态](../macos/Sources/CodexVisual/main.swift) |
-| 原生界面 | [任务栏](../src/window.rs) · [展开面板](../src/window/flyout.rs) | [菜单栏状态项](../macos/Sources/CodexVisual/main.swift) |
-| 构建 | [Cargo 清单](../Cargo.toml) | [Swift 包](../macos/Package.swift) |
+| 入口 | [main.rs](../src/main.rs) | [main.swift](../macos/Sources/Codot/main.swift) |
+| 额度与授权 | [账号读取](../src/poller.rs) · [Claude 授权](../src/claude_auth.rs) | [服务与调度](../macos/Sources/Codot/Services.swift) · [桌面快照](../macos/Sources/Codot/ClaudeDesktop.swift) |
+| Antigravity | [本机服务](../src/anti_local.rs) | [本机服务](../macos/Sources/Codot/Antigravity.swift) |
+| 界面 | [任务栏](../src/window.rs) · [展开面板](../src/window/flyout.rs) | [面板与排序](../macos/Sources/Codot/Panel.swift) |
+| 打包 | [package.ps1](../scripts/package.ps1) | [package.sh](../macos/scripts/package.sh) |
 
 ## 数据边界
 

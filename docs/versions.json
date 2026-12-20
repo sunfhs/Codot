@@ -1,0 +1,114 @@
+{
+  "windows": "2.0.3",
+  "macos": {
+    "version": "2.0.5",
+    "build": 205,
+    "baseline": "v1.1.0"
+  },
+  "legacy_tags": [
+    "v1.0.0",
+    "v1.1.0"
+  ],
+  "history": [
+    {
+      "version": "2.0.0-beta.1",
+      "tag": "v2.0.0-beta.1",
+      "commit": "56ee500001fb2f3bb4fb7af876f26c133b35df16",
+      "origin": "restored",
+      "source_zip_sha256": "a41e459e2fa7a674dfc78cf23400862b03d691154930c421a246955f6112a0b1",
+      "windows_exe_sha256": "1e16b16658b26b38280d167275135b7baa35a0c3865988b78775311222dcf91a",
+      "source_commit": "456fcc3395ce5a5fec2a4cdee7a43c50faf7500e"
+    },
+    {
+      "version": "2.0.0-beta.2",
+      "tag": "v2.0.0-beta.2",
+      "commit": "af709beae25cbb6e2a5d8e71e4a098a3188079b5",
+      "origin": "restored",
+      "source_zip_sha256": "5e18caf517d0854ab4f926f1f6dbbe63bfed8c8cf3986be31b691cce70bbe8b0",
+      "windows_exe_sha256": "8e08244d71c20f3108bb6fef21f020052cd512fee8c4ecb25cba117cad1f92d1",
+      "source_commit": "1a6e3578bf381fa01c3e560390bd57b586fbd975"
+    },
+    {
+      "version": "2.0.0-beta.3",
+      "tag": "v2.0.0-beta.3",
+      "commit": "2904ab3afc669c7abe9940fb9b282822b93805d5",
+      "origin": "restored",
+      "source_zip_sha256": "5fca604010350961a1ba8f7bfd0a9acbb4fd5ebe01f988e1d9d18dd55540f146",
+      "windows_exe_sha256": "da5824784e04154f1605991cd16af7babff821eb8df0a7dd564833a41521367b",
+      "source_commit": "78a99f6cdf87c9330a4131d52cf4bde91e7c84b0"
+    },
+    {
+      "version": "2.0.0-beta.4",
+      "tag": "v2.0.0-beta.4",
+      "commit": "e0c1f5f1086d35c3bfede1269c1270bf710c2376",
+      "origin": "restored",
+      "source_zip_sha256": "445764514dc1cdfaa17f0a260539010e4d069a846f45cee531b9783d7980f6c7",
+      "windows_exe_sha256": "54310a9627263c6963f5336e167dccc7e84f572ba604b0b44e7675341372c385",
+      "source_commit": "49e7b635d7791e52539c4e94cdeef56bf6e3d332"
+    },
+    {
+      "version": "2.0.0-beta.5",
+      "tag": "v2.0.0-beta.5",
+      "commit": "a2a5aee7a17d94eba9e759d66ad51dde012e9fad",
+      "origin": "restored",
+      "source_zip_sha256": "287a38bc3b9ba2fd8c313a0396e63c41c64f8b557f919da81295d53cd5689db4",
+      "windows_exe_sha256": "f71931b9bb88c5ab6547004d67f2ef753df4970718a9bc0ed1a1c666dac28694",
+      "source_commit": "5c01bd2c748c25a9dc7687dc8934cea7de20c98c"
+    },
+    {
+      "version": "2.0.0-beta.6",
+      "tag": "v2.0.0-beta.6",
+      "commit": "066b831a07fe857d0893e6d86da0c4da00e5197d",
+      "origin": "git",
+      "source_zip_sha256": "4420d0b163fd809cc586c78086801b983c364ed1c847ac0f2d61fd68389363d2",
+      "windows_exe_sha256": "5b9760efbb478913583c85bbe79f2edf19ebb0d24378ad01395e386c7e746e73",
+      "source_commit": "7d11c46eb533dbbb8d4f9a765eba38543c8b61b0"
+    },
+    {
+      "version": "2.0.0-beta.7",
+      "tag": "v2.0.0-beta.7",
+      "commit": "9bb21b05e659c2b130bee448c788a03e2628ff3c",
+      "origin": "git",
+      "source_zip_sha256": "494dc7448d6835fd967df10cc569780aa71db0f4a870023815c80066f02fed77",
+      "windows_exe_sha256": "0d355de5bbbf5839694fbd87bd586bf59f8972e7f08c6e03074ab3ba29da92f4",
+      "source_commit": "7791e1ed7dd0470bc2e04c702365559b198e7ae8"
+    },
+    {
+      "version": "2.0.0-beta.8",
+      "tag": "v2.0.0-beta.8",
+      "commit": "a68904fb9e736f1bae2b9185bab62e45e70d5b35",
+      "origin": "restored",
+      "source_zip_sha256": "d547d9c77cf976f88be84cfc23701da2df83824d28e16c279f160d44cf17d238",
+      "windows_exe_sha256": "dabd35dd0a832ceb7a04806aabb513678c8c8e07baa34002a3ec8652e6f319d7",
+      "source_commit": "b8fb277ab0674e2bd4ac24b2846cb2159c296675"
+    },
+    {
+      "version": "2.0.0-beta.9",
+      "tag": "v2.0.0-beta.9",
+      "commit": "6895ad7448820c247045e6cc41ebc57041995783",
+      "origin": "restored",
+      "source_zip_sha256": "13706e9043f10176ce30f4748e09c2c3ce49eae539e39f4d27fd85d48056a844",
+      "windows_exe_sha256": "45a18db4c9776d028f6c4015efe263493b29d54dd4f64a1f40048c2abb00632b",
+      "source_commit": "f2f4a418425762b608f1324f414318ac049ef78b"
+    },
+    {
+      "version": "2.0.0-beta.10",
+      "tag": "v2.0.0-beta.10",
+      "commit": "5874d7768773c24a425c87ef8c476e22d6a4257e",
+      "origin": "restored",
+      "source_zip_sha256": "03580bdb2247b5652754d516d50afffebadae0a7b175035bd0e530881b486d63",
+      "windows_exe_sha256": "dde2b3641fa43914388ab1ed2c3b04b7d51deb1510116cf9a902cbd9f5edcf9d",
+      "source_commit": "0d11f6eb6b748bf8c2eb3f801a48c726b6699f4e"
+    },
+    {
+      "version": "2.0.0-beta.11",
+      "tag": "v2.0.0-beta.11",
+      "commit": "9a5c645b782c3cb26566eb1249228589c18b2ae7",
+      "origin": "restored",
+      "source_zip_sha256": "bf2b7f89288d6e34f8ea077e818131f2b9a1c15ecbddd887922187d678ea9ef2",
+      "windows_exe_sha256": "16778031a7b72c63afa939d8481ac2a28e7008efc26f28ed34e9661878d5d411",
+      "source_commit": "d996adeaefafcaebca51b42624bbe70eff7222f8"
+    }
+  ],
+  "release_tag": "v2.0.3"
+}

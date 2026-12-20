@@ -2,9 +2,13 @@
 
 [Project overview](README.md) · [Windows license](LICENSE) · [Provider artwork](src/icons/providers/README.md) · [Original Mac documentation](macos/README.upstream.md)
 
-The 2.0 screenshots illustrate preview builds. The following notices describe the origins and licensing of the published components. Codot is independent of OpenAI, Anthropic and Google. Product names and trademarks belong to their respective owners.
+The 2.0 screenshots illustrate the two native clients. The following notices describe the origins and licensing of the published components. Codot is independent of OpenAI, Anthropic and Google. Product names and trademarks belong to their respective owners.
 
 Codot is an independent personal project maintained by sunfhs. Its platform implementations are derived from the upstream projects listed below; this repository does not claim that all code or artwork was created from scratch, or remove any upstream rights.
+
+## Customizing Codot
+
+You may fork and modify sunfhs’s own contributions to Codot. Keep the original notices and respect the licensing of each upstream component. No permission to use third-party trademarks or to relicense third-party material is implied. See [the contributor guide](CONTRIBUTING.md).
 
 ## Windows component
 
