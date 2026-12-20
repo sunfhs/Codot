@@ -16,6 +16,8 @@
 
 > **版本说明**　上图是 2.0 的多服务面板。[公开下载的 v1.1.0](https://github.com/sunfhs/Codot/releases/tag/v1.1.0) 只显示 Codex 额度。公开源码与截图中的版本也有差异。
 
+[使用指南](docs/README.md) · [Windows 安装与卸载](docs/windows.md) · [Mac 安装与卸载](macos/INSTALLATION.md) · [面板图解](docs/design.md) · [实现路径](docs/implementation.md) · [版本记录](CHANGELOG.md)
+
 ## 使用 2.0 面板
 
 1. **选择服务。** 在本机登录 Codex 或 Claude Code。要查看 Antigravity，请保持它在运行。在 Codot 的「服务」里启用需要的项目。

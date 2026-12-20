@@ -1,6 +1,21 @@
-# Changelog
+# Codot · Changelog
 
-## 1.1.0
+[Downloads](https://github.com/sunfhs/Codot/releases) · [中文说明](docs/README.md) · [English](README.md) · [日本語](README.ja.md)
+
+## 2.0 preview · Unreleased
+
+The [side-by-side screenshots](docs/design.md) show macOS 2.0.5 and Windows 2.0.3. Neither build is included in the public v1.1.0 downloads.
+
+- Pin one service and click to see GPT, Claude and Antigravity together. Rename or reorder services independently of the pinned item.
+- Switch between used and remaining quota. Compare local reset dates with the timestamp of each reading.
+- See separate Gemini and Claude/GPT limits within Antigravity when the running client reports them.
+- macOS 2.0.5 can show a timestamped Claude Desktop snapshot while Claude Code access is unavailable. Windows 2.0.3 shows per-service sample times and the oldest reading in the flyout.
+
+## Public source · Windows 2.0.0-beta.7
+
+The [Windows source preview](docs/windows-beta.zh-CN.md) supports multiple services, with Gemini weekly usage only for Antigravity. The [public Mac source](macos/README.md) remains on the 1.x implementation.
+
+## [1.1.0](https://github.com/sunfhs/Codot/releases/tag/v1.1.0) · Windows and macOS
 
 - Merge the macOS menu-bar app into macos/ while keeping the Windows taskbar app.
 - Add Japanese to macOS menus, messages, locale detection and saved preferences.
@@ -9,7 +24,7 @@
 - Build Windows x64, macOS Apple Silicon and macOS Intel downloads in one release.
 - Add macOS login-start installation with backups; point Mac update checks to this project.
 
-## 1.0.0 — 2026-10-20
+## [1.0.0](https://github.com/sunfhs/Codot/releases/tag/v1.0.0) · Windows
 
 首次发布 Codex Usage Compact，基于 upstream-ray/codex-usage-monitor v1.10.0。
 

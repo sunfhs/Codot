@@ -16,6 +16,8 @@ GPT の 5 時間枠に注目してください。左の Mac では **残り 79%*
 
 > **公開版について**　上の画像は複数のサービスに対応した 2.0 の画面です。[配布中の v1.1.0](https://github.com/sunfhs/Codot/releases/tag/v1.1.0) は Codex 専用です。公開ソースも画像のバージョンとは異なります。
 
+[ガイド（中国語）](docs/README.md) · [Windows](docs/windows.md) · [Mac](macos/INSTALLATION.md) · [画面の見方](docs/design.md) · [仕組み](docs/implementation.md) · [変更履歴](CHANGELOG.md)
+
 ## 2.0 の使い方
 
 1. **サービスを選ぶ。** この端末で Codex や Claude Code にログインし、Codot の「サービス」で表示したい項目を有効にします。Antigravity の利用枠を確認するには、アプリを起動したままにしてください。

@@ -16,6 +16,8 @@ The two screenshots show the same five-hour GPT allowance from opposite ends. On
 
 > **Which version can I get?** The multi-service panel above is a 2.0 preview. The [public v1.1.0 downloads](https://github.com/sunfhs/Codot/releases/tag/v1.1.0) track Codex only. The public source tree also differs from the builds shown here.
 
+[Documentation (中文)](docs/README.md) · [Windows (中文)](docs/windows.md) · [Mac (中文)](macos/INSTALLATION.md) · [Panel guide (中文)](docs/design.md) · [Implementation (中文)](docs/implementation.md) · [Changelog](CHANGELOG.md)
+
 ## Using the 2.0 panel
 
 1. **Choose your services.** Sign in to Codex or Claude Code on this computer. Keep Antigravity running to see its limits. Enable the services you want under **Services**.
