@@ -13,7 +13,64 @@ extern "system" {
 }
 
 const WIDTH: i32 = 360;
-const ITEM: i32 = 82;
+const EXTRA_WIDTH: i32 = 104;
+const LIST_WIDTH: i32 = WIDTH + EXTRA_WIDTH;
+const ITEM: i32 = 104;
+fn panel_width() -> i32 {
+    let u = ui();
+    if u.settings || u.extras.is_some() {
+        WIDTH
+    } else {
+        LIST_WIDTH
+    }
+}
+fn local_stamp(t: Option<SystemTime>, l: LanguageId) -> String {
+    t.and_then(native_interop::system_time_to_local)
+        .and_then(|t| stamp(t, l))
+        .unwrap_or_else(|| "—".into())
+}
+fn stamp(t: SYSTEMTIME, l: LanguageId) -> Option<String> {
+    let i = usize::from(t.wDayOfWeek);
+    let (m, d, h, min) = (t.wMonth, t.wDay, t.wHour, t.wMinute);
+    let weekday = ["日", "一", "二", "三", "四", "五", "六"].get(i)?;
+    Some(match l {
+        LanguageId::SimplifiedChinese => format!("{m}月{d}日 周{weekday} {h:02}:{min:02}"),
+        LanguageId::Japanese => {
+            let day = ["日", "月", "火", "水", "木", "金", "土"][i];
+            format!("{m}月{d}日 ({day}) {h:02}:{min:02}")
+        }
+        _ => {
+            let day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][i];
+            format!("{m:02}/{d:02} {day} {h:02}:{min:02}")
+        }
+    })
+}
+fn sample_label(it: &Item, data: &crate::models::UsageData, l: LanguageId) -> String {
+    let source = match it.key {
+        Codex => l.text("当前账号", "Current account", "現在のアカウント"),
+        Claude if data.observed_at.is_some() => l.text(
+            "Claude 桌面快照",
+            "Claude Desktop snapshot",
+            "Claude デスクトップ記録",
+        ),
+        Claude => "Claude Code",
+        Antigravity => l.text(
+            "Antigravity 本机",
+            "Antigravity local",
+            "Antigravity ローカル",
+        ),
+    };
+    let cache = l.text("缓存", "Cached", "キャッシュ");
+    let suffix = if it.stale || it.error.is_some() || data.cached == [true, true] {
+        format!("  ·  {cache}")
+    } else if let Some(i) = data.cached.iter().position(|&b| b) {
+        let tag = ["5h", "7d"][i];
+        format!("  ·  {tag} {cache} {}", local_stamp(data.sampled[i], l))
+    } else {
+        String::new()
+    };
+    format!("{source}  ·  {}{suffix}", local_stamp(it.time, l))
+}
 const SETTINGS_H: i32 = 388;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Action {
@@ -194,7 +251,7 @@ fn item_height(it: &Item) -> i32 {
         return ITEM;
     }
     let count = it.data.as_ref().map_or(0, |d| detail_rows(it.key, d).len());
-    42 + 20 * count.max(1) as i32
+    42 + 20 * count.max(1) as i32 + if it.data.is_some() { 22 } else { 0 }
 }
 fn top(v: &View, i: usize) -> i32 {
     4 + v.items.iter().take(i).map(item_height).sum::<i32>()
@@ -241,7 +298,7 @@ fn actions(v: &View) -> Vec<Action> {
     a
 }
 fn hit(v: &View, x: i32, y: i32) -> Action {
-    if !(0..WIDTH).contains(&x) || y < 0 || y >= height(v) {
+    if !(0..panel_width()).contains(&x) || y < 0 || y >= height(v) {
         return Action::None;
     }
     if ui().extras.is_some() {
@@ -274,7 +331,7 @@ fn hit(v: &View, x: i32, y: i32) -> Action {
         }
     } else {
         if y >= height(v) - 48 {
-            return match x {
+            return match x - EXTRA_WIDTH {
                 168..=271 if !extra_rows(v).is_empty() => More,
                 272..=311 => Refresh,
                 312..=359 => Settings,
@@ -286,7 +343,7 @@ fn hit(v: &View, x: i32, y: i32) -> Action {
                 if x < 32 {
                     return Handle(i.key);
                 }
-                if x >= 264 && y - top(v, row_index(v, y)) < 36 {
+                if x >= 264 + EXTRA_WIDTH && y - top(v, row_index(v, y)) < 36 {
                     return Pin(i.key);
                 }
                 return Action::Hover(i.key);
@@ -386,7 +443,9 @@ pub(super) fn refresh() {
             let mut bounds = RECT::default();
             if GetWindowRect(h, &mut bounds).is_ok() {
                 let v = view();
-                if bounds.bottom - bounds.top != px(height(&v)) {
+                if bounds.bottom - bounds.top != px(height(&v))
+                    || bounds.right - bounds.left != px(panel_width())
+                {
                     place(h, &v);
                 }
             }
@@ -430,7 +489,7 @@ unsafe fn place(h: HWND, v: &View) {
     }
     let b = info.rcWork;
     let gap = px(12);
-    let width = px(WIDTH);
+    let width = px(panel_width());
     let height = px(height(v));
     let x = r
         .right
@@ -679,7 +738,7 @@ impl Canvas {
                 y + 20,
                 200,
                 18,
-                &format_precise_reset_time(section.resets_at).unwrap_or_else(|| "—".into()),
+                &local_stamp(section.resets_at, v.lang),
                 0,
                 self.quiet,
                 DT_LEFT,
@@ -847,10 +906,24 @@ impl Canvas {
             let over = matches!(u.hover,Pin(a)|Handle(a)|Action::Hover(a) if a==k)
                 || matches!(u.focus,Pin(a)|Handle(a) if a==k);
             if i > 0 {
-                self.fill(52, y, 296, 1, if v.dark { 0x3e3e3e } else { 0xe5e5e5 }, 0)
+                self.fill(
+                    52,
+                    y,
+                    LIST_WIDTH - 64,
+                    1,
+                    if v.dark { 0x3e3e3e } else { 0xe5e5e5 },
+                    0,
+                )
             }
             if over || u.pressed == Handle(k) {
-                self.fill(6, y + 2, 348, item_height(it) - 4, self.hover, 5)
+                self.fill(
+                    6,
+                    y + 2,
+                    LIST_WIDTH - 12,
+                    item_height(it) - 4,
+                    self.hover,
+                    5,
+                )
             }
             if pinned {
                 self.fill(3, y + 10, 3, 16, color, 2)
@@ -874,17 +947,17 @@ impl Canvas {
             self.text(
                 52,
                 y + 6,
-                106,
+                176,
                 24,
                 v.prefs.alias(k, name(k)),
                 2,
                 self.fg,
                 DT_LEFT,
             );
-            self.highlight(Pin(k), 266, y + 4, 82, 28);
+            self.highlight(Pin(k), 266 + EXTRA_WIDTH, y + 4, 82, 28);
             if pinned {
                 self.text(
-                    262,
+                    262 + EXTRA_WIDTH,
                     y + 4,
                     54,
                     28,
@@ -896,7 +969,7 @@ impl Canvas {
             }
             if pinned || over {
                 self.text(
-                    316,
+                    316 + EXTRA_WIDTH,
                     y + 4,
                     30,
                     28,
@@ -966,16 +1039,7 @@ impl Canvas {
                     let time = if elapsed {
                         l.text("待刷新", "Wait", "待機中").to_owned()
                     } else {
-                        reset
-                            .and_then(native_interop::system_time_to_local)
-                            .map(|t| {
-                                if weekly {
-                                    format!("{:02}/{:02}", t.wMonth, t.wDay)
-                                } else {
-                                    format!("{:02}:{:02}", t.wHour, t.wMinute)
-                                }
-                            })
-                            .unwrap_or_else(|| "—".into())
+                        local_stamp(reset, l)
                     };
                     let remaining =
                         used.map(|p| poller::display_percent(poller::remaining_percentage(p)));
@@ -1015,53 +1079,31 @@ impl Canvas {
                         },
                         DT_RIGHT,
                     );
-                    self.text(294, yy, 50, 20, &time, 0, self.muted, DT_RIGHT);
+                    self.text(
+                        294,
+                        yy,
+                        LIST_WIDTH - 310,
+                        20,
+                        &time,
+                        0,
+                        self.muted,
+                        DT_RIGHT,
+                    );
                 }
-                if !expired && !it.stale && it.error.is_none() {
+                if !expired && !it.stale && it.error.is_none() && !data.cached.contains(&true) {
                     valid += 1
                 }
-                let mut label = status.to_string();
-                if it.stale || data.observed_at.is_some() {
-                    if let Some(t) = it.time.and_then(native_interop::system_time_to_local) {
-                        let source = if status.is_empty() {
-                            l.text("快照", "Read", "取得").to_string()
-                        } else {
-                            status.to_string()
-                        };
-                        label = format!("{} {:02}:{:02}", source, t.wHour, t.wMinute)
-                    }
-                }
-                if matches!(k, Claude | Antigravity)
-                    && data.observed_at.is_none()
-                    && it.error.is_none()
-                {
-                    if let Some(t) = it.time.and_then(native_interop::system_time_to_local) {
-                        label = format!(
-                            "{} {:02}:{:02}",
-                            l.text("后台", "Synced", "同期"),
-                            t.wHour,
-                            t.wMinute
-                        );
-                    }
-                }
-                if k == Claude {
-                    for (i, tag) in [(0, "5h"), (1, "7d")] {
-                        if data.cached[i] && !data.window_expired(i, now) {
-                            if let Some(t) =
-                                data.sampled[i].and_then(native_interop::system_time_to_local)
-                            {
-                                label = format!(
-                                    "{tag} {} {:02}:{:02}",
-                                    l.text("缓存", "cache", "記録"),
-                                    t.wHour,
-                                    t.wMinute
-                                );
-                                break;
-                            }
-                        }
-                    }
-                }
-                self.text(161, y + 5, 104, 26, &label, 0, self.quiet, DT_LEFT);
+                self.text(234, y + 5, 130, 26, status, 0, self.quiet, DT_LEFT);
+                self.text(
+                    52,
+                    y + item_height(it) - 28,
+                    LIST_WIDTH - 68,
+                    20,
+                    &sample_label(it, data, l),
+                    0,
+                    self.quiet,
+                    DT_LEFT,
+                );
             } else {
                 let short = match it.error {
                     Some(poller::PollError::NoCredentials) => {
@@ -1072,7 +1114,7 @@ impl Canvas {
                     }
                     _ => "",
                 };
-                self.text(140, y + 6, 116, 24, short, 0, self.warning, DT_LEFT);
+                self.text(234, y + 6, 130, 24, short, 0, self.warning, DT_LEFT);
                 self.text(52, y + 34, 292, 26, status, 0, self.muted, DT_LEFT);
             }
         }
@@ -1082,25 +1124,26 @@ impl Canvas {
             } else {
                 n
             };
-            self.fill(12, top(v, pos), 336, 2, self.fg, 1);
+            self.fill(12, top(v, pos), LIST_WIDTH - 24, 2, self.fg, 1);
         }
         let y = height(v) - 48;
-        self.fill(0, y, WIDTH, 48, self.layer, 0);
+        self.fill(0, y, LIST_WIDTH, 48, self.layer, 0);
         let msg = if v.items.iter().any(|p| p.busy) {
             l.text("正在刷新…", "Refreshing…", "更新中…").into()
-        } else if valid == v.items.len() {
+        } else if valid == v.items.len() && !v.items.is_empty() {
             let t = v
                 .items
                 .iter()
-                .filter_map(|i| i.time)
+                .map(|i| i.time)
                 .min()
-                .and_then(native_interop::system_time_to_local)
-                .unwrap_or_default();
+                .flatten()
+                .and_then(native_interop::system_time_to_local);
+            let time = t
+                .map(|t| format!("{:02}:{:02}", t.wHour, t.wMinute))
+                .unwrap_or_else(|| "—".into());
             format!(
-                "{}  ·  {:02}:{:02}",
-                l.text("最早采样", "Oldest sample", "最古の取得"),
-                t.wHour,
-                t.wMinute
+                "{}  ·  {time}",
+                l.text("最早采样", "Oldest sample", "最古の取得")
             )
         } else {
             format!(
@@ -1127,7 +1170,7 @@ impl Canvas {
         self.text(
             16,
             y,
-            if count > 0 { 150 } else { 250 },
+            EXTRA_WIDTH + if count > 0 { 150 } else { 250 },
             48,
             &format!("{} · {msg}", quota_label(l, v.prefs.show_used)),
             0,
@@ -1135,9 +1178,9 @@ impl Canvas {
             DT_LEFT,
         );
         if count > 0 {
-            self.highlight(More, 168, y + 7, 100, 34);
+            self.highlight(More, 168 + EXTRA_WIDTH, y + 7, 100, 34);
             self.text(
-                168,
+                168 + EXTRA_WIDTH,
                 y + 7,
                 100,
                 34,
@@ -1148,6 +1191,7 @@ impl Canvas {
             );
         }
         for (x, a, icon) in [(276, Refresh, "\u{e72c}"), (314, Settings, "\u{e713}")] {
+            let x = x + EXTRA_WIDTH;
             self.highlight(a, x, y + 7, 34, 34);
             self.text(x, y + 7, 34, 34, icon, 3, self.fg, DT_CENTER);
         }
@@ -1163,7 +1207,7 @@ unsafe fn paint_popup(h: HWND) {
     let old = SelectObject(mem, bmp);
     let v = view();
     let c = Canvas::new(mem, v.dark);
-    c.fill(0, 0, WIDTH, height(&v), c.bg, 0);
+    c.fill(0, 0, panel_width(), height(&v), c.bg, 0);
     if let Some(page) = ui().extras {
         c.more(&v, page)
     } else if ui().settings {
@@ -1323,7 +1367,8 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             let a = hit(&v, x, y);
             if let Handle(k) = u.pressed {
                 if u.moved || (y - u.mouse_y).abs() >= 4 {
-                    let target = if (0..WIDTH).contains(&x) && y >= 4 && y < height(&v) - 48 {
+                    let target = if (0..panel_width()).contains(&x) && y >= 4 && y < height(&v) - 48
+                    {
                         Some(row_index(&v, y))
                     } else {
                         None
@@ -1354,7 +1399,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             let a = hit(&v, x, y);
             cancel();
             if let Handle(k) = u.pressed {
-                if u.moved && (0..WIDTH).contains(&x) && y >= 4 && y < height(&v) - 48 {
+                if u.moved && (0..panel_width()).contains(&x) && y >= 4 && y < height(&v) - 48 {
                     reorder(k, row_index(&v, y))
                 }
             } else if a == u.pressed {
@@ -1434,6 +1479,51 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 mod layout_tests {
     use super::*;
     #[test]
+    fn panel_local_dates_and_sources() {
+        let t = SYSTEMTIME {
+            wMonth: 12,
+            wDay: 20,
+            wDayOfWeek: 0,
+            wHour: 6,
+            wMinute: 5,
+            ..Default::default()
+        };
+        let l = LanguageId::SimplifiedChinese;
+        assert_eq!(stamp(t, l).as_deref(), Some("12月20日 周日 06:05"));
+        assert_eq!(
+            stamp(t, LanguageId::English).as_deref(),
+            Some("12/20 Sun 06:05")
+        );
+        assert_eq!(
+            stamp(t, LanguageId::Japanese).as_deref(),
+            Some("12月20日 (日) 06:05")
+        );
+        assert_eq!(local_stamp(None, l), "—");
+        let mut it = Item {
+            key: Claude,
+            data: None,
+            time: None,
+            busy: false,
+            error: None,
+            stale: false,
+        };
+        let mut d = crate::models::UsageData::default();
+        assert_eq!(sample_label(&it, &d, l), "Claude Code  ·  —");
+        it.key = Codex;
+        assert_eq!(sample_label(&it, &d, l), "当前账号  ·  —");
+        it.key = Antigravity;
+        assert_eq!(sample_label(&it, &d, l), "Antigravity 本机  ·  —");
+        it.key = Claude;
+        d.observed_at = Some(SystemTime::now());
+        it.time = d.observed_at;
+        d.cached[0] = true;
+        let label = sample_label(&it, &d, l);
+        assert!(label.contains("Claude 桌面快照") && label.contains("5h 缓存 —"));
+        it.stale = true;
+        assert!(sample_label(&it, &d, l).ends_with("缓存"));
+    }
+
+    #[test]
     fn native_four_row_layout_draws_each_track_and_fits_labels() {
         let mut d = crate::models::UsageData::default();
         d.session.percentage = Some(50.);
@@ -1458,13 +1548,26 @@ mod layout_tests {
             left: false,
         };
         unsafe {
+            assert!(hit(&v, LIST_WIDTH - 30, 20) == Pin(Antigravity));
+            assert!(hit(&v, LIST_WIDTH - 30, height(&v) - 20) == Settings);
+            assert!(hit(&v, LIST_WIDTH - 64, height(&v) - 20) == Refresh);
             let screen = GetDC(HWND::default());
             let dc = CreateCompatibleDC(screen);
-            let bitmap = CreateCompatibleBitmap(screen, px(360), px(height(&v)));
+            let bitmap = CreateCompatibleBitmap(screen, px(LIST_WIDTH), px(height(&v)));
             let old = SelectObject(dc, bitmap);
             let canvas = Canvas::new(dc, true);
             canvas.list(&v);
             let old_font = SelectObject(dc, canvas.fonts[0]);
+            for label in [
+                "12月30日 周三 23:59",
+                "12/30 Wed 23:59",
+                "12月30日 (水) 23:59",
+            ] {
+                let mut size = SIZE::default();
+                let wide = label.encode_utf16().collect::<Vec<_>>();
+                assert!(GetTextExtentPoint32W(dc, &wide, &mut size).as_bool());
+                assert!(size.cx <= px(LIST_WIDTH - 310), "{label}");
+            }
             for (i, (label, _, _)) in detail_rows(Antigravity, v.items[0].data.as_ref().unwrap())
                 .into_iter()
                 .enumerate()
@@ -1500,7 +1603,7 @@ mod layout_tests {
             error: None,
             stale: false,
         };
-        assert_eq!(item_height(&row), 62);
+        assert_eq!(item_height(&row), 84);
         let data = row.data.as_mut().unwrap();
         data.weekly.percentage = Some(30.);
         assert_eq!(detail_rows(Antigravity, data)[0].0, "Gemini · 7d");
@@ -1511,7 +1614,7 @@ mod layout_tests {
             .push(("Claude/GPT · 5h".into(), Default::default()));
         d.additional
             .push(("Claude/GPT · 7d".into(), Default::default()));
-        assert_eq!(item_height(&row), 122);
+        assert_eq!(item_height(&row), 144);
         assert_eq!(
             [name(Codex), name(Claude), name(Antigravity)],
             ["GPT", "Claude", "Antigravity"]
