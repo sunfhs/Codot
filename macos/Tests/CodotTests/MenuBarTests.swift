@@ -125,22 +125,28 @@ precondition(claude.event.rateLimits.weekly?.resetDate != nil && claude.event.ra
 precondition(claude.additional["opus · 7d"]?.remainingPercent == 60)
 precondition(ClaudeProvider.parse(["seven_day": ["utilization": true]]) == nil)
 precondition(ClaudeProvider.parse(["limits": [["kind": "weekly_all", "percent": 101]]]) == nil)
+let usageText = ClaudeCLI.clean("Current session\u{1b}[2C0% used\nCurrent week (all models) 7% used\nCurrent week (Sonnet only) 9% used")
+precondition(ClaudeCLI.parseUsage(usageText)?.event.rateLimits.weekly?.remainingPercent == 93)
+precondition(ClaudeCLI.parseUsage("current session current week (all models) 12% used") == nil)
+precondition(ClaudeCLI.parseUsage("current session 101% used current week (all models) 12% used") == nil)
+precondition(ClaudeCLI.parseUsage("current session 55% used current week (opus) 12% used") == nil)
+let cliClock = ISO8601DateFormatter().date(from: "2026-12-21T06:39:00Z")!
+let liveFormat = ClaudeCLI.parseUsage("currentsession █ 12%used resets6:40pm(asia/tokyo) currentweek(allmodels) 11%used resetsdec26at10pm(asia/tokyo)", now: cliClock)
+precondition(liveFormat?.event.fiveHourQuota?.resetDate == ISO8601DateFormatter().date(from: "2026-12-21T09:40:00Z"))
+precondition(liveFormat?.event.rateLimits.weekly?.resetDate == ISO8601DateFormatter().date(from: "2026-12-26T13:00:00Z"))
+precondition(liveFormat?.isHistorical == false)
+var cliState = PollState()
+cliState.snapshot = ClaudeCLI.parseUsage(usageText)
+precondition(!cliState.updateDesktop(nil, automatic: true, missing: .denied))
+precondition(cliState.snapshot?.event.rateLimits.weekly?.remainingPercent == 93)
+precondition(!cliState.updateDesktop(nil, automatic: true, missing: .expired))
+precondition(cliState.updateDesktop(nil, automatic: true, missing: .noDesktop))
+precondition(cliState.snapshot == nil)
 let weekOnly = ClaudeProvider.parse(["seven_day": ["utilization": 0]])!
 precondition(weekOnly.event.fiveHourQuota == nil && weekOnly.event.rateLimits.weekly?.remainingPercent == 100)
 let now = Date(timeIntervalSince1970: 0)
 precondition(ClaudeProvider.delay("0") == 300 && ClaudeProvider.delay("72") == 72)
 precondition(ClaudeProvider.delay("Thu, 01 Jan 1970 00:01:00 GMT", now: now) == 60)
-let expiredMs = now.timeIntervalSince1970 * 1000 - 10000
-precondition(!Renewal.advanced(before: expiredMs, after: expiredMs, now: now))
-precondition(!Renewal.advanced(before: expiredMs, after: expiredMs + 1, now: now))
-precondition(Renewal.advanced(before: expiredMs, after: expiredMs + 20000, now: now))
-var renewalTest = Renewal()
-for delay in [300, 900, 3600, 3600] {
-    renewalTest.record(advanced: false, now: now)
-    precondition(renewalTest.retry.timeIntervalSince(now) == Double(delay))
-}
-renewalTest.record(advanced: true, now: now)
-precondition(renewalTest.failures == 0)
 var poll = PollState()
 let ticket = poll.begin(at: now, manual: false)!
 precondition(poll.begin(at: now, manual: true) == nil)
@@ -179,7 +185,7 @@ for scale in stride(from: 50, through: 100, by: 5) {
         precondition(sample.size.height == 22 && sample.tiffRepresentation != nil)
     }
 }
-print("Provider, settings, renewal, scaling and scheduling tests passed.")
+print("Provider, settings, Claude CLI, scaling and scheduling tests passed.")
 
 actor FixtureReader: UsageProvider {
     let result: Result<QuotaSnapshot, ServiceError>

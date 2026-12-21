@@ -6,7 +6,7 @@
   &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/tag/v2.0.3">2.0 をダウンロード</a>
 </p>
 <p align="center">
-  <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.3-windows-x64.zip">Windows x64 · 2.0.3</a> &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-arm64.zip">Mac Apple Silicon · 2.0.5</a> &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-x64.zip">Mac Intel · 2.0.5</a>
+  <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.3-windows-x64.zip">Windows x64 · 2.0.3</a> &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.6-macos-arm64.zip">Mac Apple Silicon · 2.0.6</a> &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.6-macos-x64.zip">Mac Intel · 2.0.6</a>
 </p>
 
 <p align="center">
@@ -55,8 +55,8 @@ GPT の 5 時間枠に注目してください。左の Mac では **残り 79%*
 | 対応環境 | ダウンロード | インストール |
 | --- | --- | --- |
 | Windows 10/11 x64 | [Windows 版をダウンロード](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.3-windows-x64.zip) | 展開後 `install.cmd` をダブルクリック |
-| Apple Silicon Mac、macOS 13以降 | [Mac · Apple Silicon 版](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-arm64.zip) | 展開後 `Install Codot.command` をダブルクリック |
-| Intel Mac、macOS 13以降 | [Mac · Intel 版](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-x64.zip) | 展開後 `Install Codot.command` をダブルクリック |
+| Apple Silicon Mac、macOS 13以降 | [Mac · Apple Silicon 版](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.6-macos-arm64.zip) | 展開後 `Install Codot.command` をダブルクリック |
+| Intel Mac、macOS 13以降 | [Mac · Intel 版](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.6-macos-x64.zip) | 展開後 `Install Codot.command` をダブルクリック |
 
 Windows 版は未署名、Mac 版はアドホック署名で未公証です。インストール前に ZIP の SHA-256 を確認してください。 [Release · SHA-256](https://github.com/sunfhs/Codot/releases/tag/v2.0.3)
 

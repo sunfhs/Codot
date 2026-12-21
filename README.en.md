@@ -6,7 +6,7 @@
   &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/tag/v2.0.3">Download 2.0</a>
 </p>
 <p align="center">
-  <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.3-windows-x64.zip">Windows x64 · 2.0.3</a> &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-arm64.zip">Mac Apple Silicon · 2.0.5</a> &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-x64.zip">Mac Intel · 2.0.5</a>
+  <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.3-windows-x64.zip">Windows x64 · 2.0.3</a> &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.6-macos-arm64.zip">Mac Apple Silicon · 2.0.6</a> &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.6-macos-x64.zip">Mac Intel · 2.0.6</a>
 </p>
 
 <p align="center">
@@ -55,8 +55,8 @@ Quit the previous version. Extract the entire ZIP. On Windows, run `install.cmd`
 | Platform | Package | Installation |
 | --- | --- | --- |
 | Windows 10/11 x64 | [Download for Windows](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.3-windows-x64.zip) | Extract and double-click `install.cmd` |
-| Apple Silicon Mac, macOS 13+ | [Download for Apple Silicon Mac](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-arm64.zip) | Extract and double-click `Install Codot.command` |
-| Intel Mac, macOS 13+ | [Download for Intel Mac](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-x64.zip) | Extract and double-click `Install Codot.command` |
+| Apple Silicon Mac, macOS 13+ | [Download for Apple Silicon Mac](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.6-macos-arm64.zip) | Extract and double-click `Install Codot.command` |
+| Intel Mac, macOS 13+ | [Download for Intel Mac](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.6-macos-x64.zip) | Extract and double-click `Install Codot.command` |
 
 Windows binaries are unsigned. Mac builds are ad-hoc signed and not notarized. Check the SHA-256 file for your ZIP before installation. [Release · SHA-256](https://github.com/sunfhs/Codot/releases/tag/v2.0.3)
 

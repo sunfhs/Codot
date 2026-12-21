@@ -91,6 +91,8 @@ struct PollState {
     }
 
     mutating func updateDesktop(_ sample: QuotaSnapshot?, automatic: Bool, missing: ServiceError = .noDesktop) -> Bool {
+        if let snapshot, snapshot.source == .claudeCLI,
+           missing != .noDesktop, (0..<600).contains(-snapshot.logDate.timeIntervalSinceNow) { return false }
         if let sample {
             if snapshot?.source == .claudeDesktop && snapshot?.logDate == sample.logDate { return false }
             guard automatic || snapshot != nil else { return false }
@@ -188,8 +190,19 @@ struct ClaudeProvider: UsageProvider {
     }
 
     func read(manual: Bool, authorize: Bool) async throws -> QuotaSnapshot {
-        do { return try await online(authorize: authorize) }
+        do { return try await online(authorize: false) }
         catch let error as ServiceError where error == .denied || error == .expired {
+            do {
+                let usage = try ClaudeCLI.usage()
+                UserDefaults.standard.set(usage.logDate.timeIntervalSince1970, forKey: "codot.lastClaudeCLIUsage")
+                return usage
+            } catch ServiceError.limited(let delay) { throw ServiceError.limited(delay) }
+            catch {}
+            if error == .expired || authorize {
+                do { return try await online(authorize: authorize) }
+                catch ServiceError.denied {}
+                catch ServiceError.expired {}
+            }
             guard let sample = try? ClaudeDesktop.read() else { throw error }
             return sample
         }
@@ -277,21 +290,8 @@ struct ClaudeProvider: UsageProvider {
     }
 }
 
-struct Renewal {
-    var failures = 0
-    var retry = Date.distantPast
-
-    mutating func record(advanced: Bool, now: Date) {
-        if advanced {
-            failures = 0
-            retry = .distantPast
-        } else {
-            retry = now.addingTimeInterval([300, 900, 3600][min(failures, 2)])
-            failures += 1
-        }
-    }
-
-    static func signedCLI() -> (URL, String)? {
+enum ClaudeCLI {
+    static func signedCLI() -> URL? {
         let root = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Claude/claude-code")
         let files = FileManager.default
@@ -308,57 +308,117 @@ struct Renewal {
                 var code: SecStaticCode?
                 if SecStaticCodeCreateWithPath(cli as CFURL, [], &code) == errSecSuccess,
                    let code, SecStaticCodeCheckValidity(code, [], requirement) == errSecSuccess {
-                    return (cli, version)
+                    return cli
                 }
             }
         }
         return nil
     }
 
-    // Start the signed CLI with an empty terminal. Never send keystrokes or
-    // prompts, and discard all output. "auth status" alone can return success
-    // with an expired grant. Only the Keychain expiry establishes renewal.
-    static func startClient(_ url: URL) throws {
+    static func clean(_ raw: String) -> String {
+        raw.replacingOccurrences(of: #"\x1b\[[0-9]*C"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\x1b\[[0-9;?<>:]*[ -/]*[@-~]"#, with: "", options: .regularExpression)
+            .lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+
+    static func reset(_ row: String, now: Date) -> Date? {
+        guard let match = row.firstMatch(of: /resets(?:([a-z]{3})(\d{1,2})at)?(\d{1,2})(?::(\d{2}))?(am|pm)\(([^)]+)\)/),
+              let hour = Int(match.3), (1...12).contains(hour),
+              let zone = TimeZone.knownTimeZoneIdentifiers.first(where: { $0.lowercased() == match.6 }),
+              let tz = TimeZone(identifier: zone) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = tz
+        calendar.locale = Locale(identifier: "en_US_POSIX")
+        var parts = DateComponents(hour: hour % 12 + (match.5 == "pm" ? 12 : 0),
+                                   minute: Int(match.4 ?? "0"), second: 0)
+        if let month = match.1, let day = match.2 {
+            guard let index = calendar.shortMonthSymbols.firstIndex(where: { $0.lowercased() == month }) else { return nil }
+            parts.month = index + 1
+            parts.day = Int(day)
+        }
+        guard let date = calendar.nextDate(after: now, matching: parts, matchingPolicy: .strict),
+              date.timeIntervalSince(now) <= (match.1 == nil ? 6 : 169) * 3600 else { return nil }
+        return date
+    }
+
+    static func parseUsage(_ text: String, now: Date = Date()) -> QuotaSnapshot? {
+        let compact = text.filter { !$0.isWhitespace }
+        var fields: [String: Any] = [:]
+        for (heading, key) in [("currentsession", "five_hour"), ("currentweek(allmodels)", "seven_day")] {
+            guard let start = compact.range(of: heading)?.upperBound else { return nil }
+            let row = compact[start...].prefix(256).components(separatedBy: "current").first ?? ""
+            guard let match = row.firstMatch(of: /(?:^|[^0-9.])([0-9]{1,3})%used/),
+                  let percent = Int(match.1), percent <= 100 else { return nil }
+            var window: [String: Any] = ["utilization": percent]
+            if let date = reset(row, now: now) {
+                window["resets_at"] = ISO8601DateFormatter().string(from: date)
+            }
+            fields[key] = window
+        }
+        guard let sample = ClaudeProvider.parse(fields) else { return nil }
+        return QuotaSnapshot(event: sample.event, logDate: sample.logDate, readDate: sample.readDate, source: .claudeCLI)
+    }
+
+    // Only issue the local usage command after the CLI advertises it.
+    static func usage() throws -> QuotaSnapshot {
+        guard let url = signedCLI() else { throw ServiceError.missingCLI }
+        let files = FileManager.default
+        let folder = files.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Codot/Usage")
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        guard try files.contentsOfDirectory(atPath: folder.path).isEmpty else { throw ServiceError.unavailable }
         var master: Int32 = -1
         var slave: Int32 = -1
-        var size = winsize(ws_row: 40, ws_col: 120, ws_xpixel: 0, ws_ypixel: 0)
+        var size = winsize(ws_row: 55, ws_col: 150, ws_xpixel: 0, ws_ypixel: 0)
         guard openpty(&master, &slave, nil, nil, &size) == 0 else { throw ServiceError.unavailable }
-        let terminal = FileHandle(fileDescriptor: slave, closeOnDealloc: true)
-        let output = FileHandle(fileDescriptor: master, closeOnDealloc: true)
-        defer { try? terminal.close(); try? output.close() }
+        defer { close(master); close(slave) }
+        let terminal = FileHandle(fileDescriptor: slave, closeOnDealloc: false)
         let process = Process()
         process.executableURL = url
         process.arguments = ["--safe-mode", "--no-chrome", "--strict-mcp-config"]
-        process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
+        process.currentDirectoryURL = folder
         process.standardInput = terminal
         process.standardOutput = terminal
         process.standardError = terminal
-        output.readabilityHandler = { handle in _ = handle.availableData }
-        defer { output.readabilityHandler = nil }
         let done = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in done.signal() }
         try process.run()
-        if done.wait(timeout: .now() + 12) == .timedOut && process.isRunning {
-            process.terminate()
-            if done.wait(timeout: .now() + 2) == .timedOut && process.isRunning {
-                kill(process.processIdentifier, SIGKILL)
+        defer {
+            if process.isRunning {
+                process.terminate()
+                if done.wait(timeout: .now() + 2) == .timedOut && process.isRunning {
+                    kill(process.processIdentifier, SIGKILL)
+                }
             }
         }
-    }
-
-    static func advanced(before: Double, after: Double, now: Date) -> Bool {
-        after > before && after > now.timeIntervalSince1970 * 1000
-    }
-
-    static func attempt(before: Double) throws -> Bool {
-        guard let (url, version) = signedCLI() else { throw ServiceError.missingCLI }
-        guard try ClaudeProvider.grant().expiry == before, before <= Date().timeIntervalSince1970 * 1000 else { return false }
-        try startClient(url)
-        let after = (try? ClaudeProvider.grant().expiry) ?? 0
-        let renewed = advanced(before: before, after: after, now: Date())
-        UserDefaults.standard.set(["attempt_unix": Date().timeIntervalSince1970, "cli_version": version,
-            "before_expiry_ms": before, "after_expiry_ms": after, "expiry_advanced": renewed,
-            "method": "safe-mode"] as [String: Any], forKey: "codot.lastRenewal")
-        return renewed
+        var descriptor = pollfd(fd: master, events: Int16(POLLIN), revents: 0)
+        var bytes = [UInt8](repeating: 0, count: 8192)
+        var buffer = Data()
+        var phase = 0
+        let deadline = DispatchTime.now() + 15
+        while process.isRunning && DispatchTime.now() < deadline && buffer.count < 262144 {
+            let ready = Darwin.poll(&descriptor, 1, 250)
+            if ready > 0 {
+                let n = Darwin.read(master, &bytes, bytes.count)
+                guard n > 0 else { break }
+                buffer.append(contentsOf: bytes.prefix(n))
+                continue
+            }
+            guard ready == 0 else { break }
+            if buffer.isEmpty { continue }
+            let text = clean(String(decoding: buffer, as: UTF8.self)).filter { !$0.isWhitespace }
+            if phase == 2 {
+                if text.contains("ratelimited") || text.contains("toomanyrequests") { throw ServiceError.limited(300) }
+                if let sample = parseUsage(text) { return sample }
+                continue
+            }
+            guard !["trust", "entertoconfirm", "signin", "securitynotes", "chooseatheme"].contains(where: text.contains) else { break }
+            let command = phase == 0 ? "/usage" : "\r"
+            let readyForInput = text.contains("❯") && text.contains("safemode") && text.contains("effort")
+            guard phase == 0 ? readyForInput : text.contains("/usageshowsessioncost,planusage,andactivitystats") else { continue }
+            guard Darwin.write(master, command, command.utf8.count) == command.utf8.count else { break }
+            phase += 1
+            buffer.removeAll()
+        }
+        throw ServiceError.unavailable
     }
 }

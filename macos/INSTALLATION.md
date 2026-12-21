@@ -2,9 +2,9 @@
 
 [Mac 功能与构建](README.md) · [下载页](https://github.com/sunfhs/Codot/releases/tag/v2.0.3) · [使用指南](../docs/README.md)
 
-## Mac 2.0.5
+## Mac 2.0.6
 
-macOS 13 或以上。在「关于本机」确认芯片，下载 [Apple 芯片版](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-arm64.zip) 或 [Intel 版](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-x64.zip)。在下载目录运行 `shasum -a 256 文件名.zip`，对照发布页同名校验文件。应用采用临时签名，未经 Apple 公证。
+macOS 13 或以上。在「关于本机」确认芯片，下载 [Apple 芯片版](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.6-macos-arm64.zip) 或 [Intel 版](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.6-macos-x64.zip)。在下载目录运行 `shasum -a 256 文件名.zip`，对照发布页同名校验文件。应用采用临时签名，未经 Apple 公证。
 
 退出旧版，解压后双击 `Install Codot.command`。安装到 `/Applications/Codot.app` 后会随登录启动。单击菜单栏里的额度选择服务。若要移除，点击「卸载 Codot」并确认。程序会核对应用和启动项归属，保留偏好及服务登录信息。
 

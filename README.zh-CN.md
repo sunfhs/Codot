@@ -6,7 +6,7 @@
   &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/tag/v2.0.3">下载 2.0</a>
 </p>
 <p align="center">
-  <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.3-windows-x64.zip">Windows x64 · 2.0.3</a> &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-arm64.zip">Mac Apple Silicon · 2.0.5</a> &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-x64.zip">Mac Intel · 2.0.5</a>
+  <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.3-windows-x64.zip">Windows x64 · 2.0.3</a> &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.6-macos-arm64.zip">Mac Apple Silicon · 2.0.6</a> &nbsp; · &nbsp; <a href="https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.6-macos-x64.zip">Mac Intel · 2.0.6</a>
 </p>
 
 <p align="center">
@@ -55,8 +55,8 @@ Codot 不发送聊天提示来测额度。在线查询会访问对应服务，�
 | 平台 | 下载包 | 安装 |
 | --- | --- | --- |
 | Windows 10/11 x64 | [下载 Windows 版](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.3-windows-x64.zip) | 解压后双击 `install.cmd` |
-| Mac（Apple Silicon）macOS 13+ | [下载 Mac · Apple Silicon 版](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-arm64.zip) | 解压后双击 `Install Codot.command` |
-| Mac（Intel）macOS 13+ | [下载 Mac · Intel 版](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-x64.zip) | 解压后双击 `Install Codot.command` |
+| Mac（Apple Silicon）macOS 13+ | [下载 Mac · Apple Silicon 版](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.6-macos-arm64.zip) | 解压后双击 `Install Codot.command` |
+| Mac（Intel）macOS 13+ | [下载 Mac · Intel 版](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.6-macos-x64.zip) | 解压后双击 `Install Codot.command` |
 
 Windows 程序未签名，Mac 使用临时签名且未经 Apple 公证。安装前请用对应的 SHA-256 文件核对下载包。 [Release · SHA-256](https://github.com/sunfhs/Codot/releases/tag/v2.0.3)
 

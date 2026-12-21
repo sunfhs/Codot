@@ -7,8 +7,8 @@
 | 平台 | 安装包 | 操作 |
 | --- | --- | --- |
 | Windows 10/11 x64 | [Windows 2.0.3](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.3-windows-x64.zip) | [安装与便携模式](windows.md) |
-| macOS 13+ · Apple 芯片 | [Mac 2.0.5 arm64](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-arm64.zip) | [安装与卸载](../macos/INSTALLATION.md) |
-| macOS 13+ · Intel | [Mac 2.0.5 x64](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.5-macos-x64.zip) | [安装与卸载](../macos/INSTALLATION.md) |
+| macOS 13+ · Apple 芯片 | [Mac 2.0.6 arm64](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.6-macos-arm64.zip) | [安装与卸载](../macos/INSTALLATION.md) |
+| macOS 13+ · Intel | [Mac 2.0.6 x64](https://github.com/sunfhs/Codot/releases/download/v2.0.3/Codot-v2.0.6-macos-x64.zip) | [安装与卸载](../macos/INSTALLATION.md) |
 
 Mac 用户可在「关于本机」查看芯片。请下载对应的 ZIP 和[校验文件](https://github.com/sunfhs/Codot/releases/tag/v2.0.3)。GitHub 自动生成的 Source code 压缩包用于自行编译。
 

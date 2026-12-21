@@ -15,9 +15,9 @@
 
 ### Claude 授权过期时
 
-授权检查和额度查询分别调度。Mac 2.0.5 检测到授权到期后，尝试在空终端中以安全模式启动已验签的官方 CLI，不向它输入提示词。Windows 2.0.3 使用已验签的 CLI 查询登录状态。授权更新由官方客户端负责。
+Mac 2.0.6 在钥匙串拒绝读取或授权到期时，尝试通过已验签的 Claude Code 安全模式读取内置 `/usage`。识别到官方命令说明才会提交该命令，遇到登录、信任或设置提示时不会代为确认。成功时来源显示 **Claude Code /usage**，时间来自官方页面。查询失败时仍可显示带时间戳的桌面快照。Windows 2.0.3 的授权逻辑保持不变。
 
-命令成功退出无法证明已续期。要判断是否恢复，先确认有效期已经延长，再看 **Claude Code** 来源的采样时间是否推进。网络、授权撤销和客户端版本变化都可能影响结果。
+首次使用这条备用路径时，请用 Claude Code 在空目录 `~/Library/Application Support/Codot/Usage` 完成首次设置，自行决定是否信任此目录。请保持目录为空。CLI 界面变化可能导致解析失败。用量读取成功只说明本次采样有效，不能证明下次授权一定会自动续期。
 
 Mac 有可用快照时会标注来源和时间，满 10 分钟标为非实时，满 24 小时隐藏。桌面账号可能与 CLI 账号不同，两者的用量不会相加。若 macOS 提示授权，请核对请求方和钥匙串条目。需要恢复登录时，在官方客户端完成。
 
@@ -32,7 +32,7 @@ Mac 有可用快照时会标注来源和时间，满 10 分钟标为非实时，
 
 ## 源码索引
 
-| 环节 | Windows 2.0.3 · Rust / Win32 | macOS 2.0.5 · Swift / AppKit |
+| 环节 | Windows 2.0.3 · Rust / Win32 | macOS 2.0.6 · Swift / AppKit |
 | --- | --- | --- |
 | 入口 | [main.rs](../src/main.rs) | [main.swift](../macos/Sources/Codot/main.swift) |
 | 额度与授权 | [账号读取](../src/poller.rs) · [Claude 授权](../src/claude_auth.rs) | [服务与调度](../macos/Sources/Codot/Services.swift) · [桌面快照](../macos/Sources/Codot/ClaudeDesktop.swift) |

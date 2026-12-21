@@ -361,6 +361,7 @@ enum AppStrings {
 enum SnapshotSource: String, Sendable {
     case antigravity
     case claude
+    case claudeCLI
     case claudeDesktop
     case codexAccount
     case codexSessions
@@ -372,6 +373,7 @@ enum SnapshotSource: String, Sendable {
         switch self {
         case .antigravity: return AppStrings.text("Antigravity 本机", "Antigravity local", "Antigravity ローカル")
         case .claude: return "Claude Code"
+        case .claudeCLI: return "Claude Code /usage"
         case .claudeDesktop: return AppStrings.text("Claude 桌面快照", "Claude Desktop snapshot", "Claude デスクトップの記録")
         case .codexAccount:
             return AppStrings.codexAccount
@@ -473,7 +475,7 @@ struct QuotaSnapshot: Sendable {
     var additional: [String: QuotaWindow] = [:]
     var grantMarker: Int?
 
-    var isHistorical: Bool { source != .codexAccount && source != .claude && source != .antigravity }
+    var isHistorical: Bool { source != .codexAccount && source != .claude && source != .claudeCLI && source != .antigravity }
 
     var freshDesktop: Bool {
         source == .claudeDesktop && (0..<ClaudeDesktop.freshness).contains(-logDate.timeIntervalSinceNow)
@@ -1769,7 +1771,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var providers: [Service: any UsageProvider] = [.gpt: QuotaReader(), .claude: ClaudeProvider(), .anti: AntigravityProvider()]
     var settings = PanelSettings.load()
     var states: [Service: PollState] = [.gpt: PollState(), .claude: PollState(), .anti: PollState()]
-    private var renewal = Renewal()
     private var checking = false
     private var grantMarker: Int?
     private var stamp = QuotaReader.authModified
@@ -2242,7 +2243,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func checkClaude() {
         guard settings.enabled.contains(.claude), !checking, states[.claude]?.busy == false, let ticket = states[.claude]?.generation else { return }
         checking = true
-        let due = Date() >= renewal.retry
         Task { [weak self] in
             let result = await Task.detached(priority: .utility) { () -> Result<ClaudeProvider.Grant, ServiceError> in
                 do { return .success(try ClaudeProvider.grant()) }
@@ -2271,7 +2271,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         (self.grantMarker != nil || self.states[.claude]?.snapshot?.source == .claudeDesktop ||
                          self.states[.claude]?.failure == .noDesktop)
                     self.grantMarker = grant.marker
-                    self.renewal = Renewal()
                     if changed || self.states[.claude]?.failure?.needsLogin == true {
                         self.states[.claude]?.invalidate()
                         self.render()
@@ -2280,19 +2279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     return
                 }
                 self.grantMarker = nil
-                let missing: ServiceError = self.states[.claude]?.failure == .missingCLI ? .missingCLI : .expired
-                await self.updateClaudeDesktop(ticket: ticket, missing: missing)
-                guard due, self.states[.claude]?.generation == ticket, self.states[.claude]?.busy == false else { return }
-                let advanced = await Task.detached(priority: .utility) { try? Renewal.attempt(before: value) }.value
-                guard self.states[.claude]?.generation == ticket else { return }
-                self.renewal.record(advanced: advanced == true, now: Date())
-                if advanced == nil && self.states[.claude]?.snapshot == nil && self.states[.claude]?.busy == false {
-                    self.states[.claude]?.failure = .missingCLI
-                    self.render()
-                }
-                if advanced == true && self.states[.claude]?.busy == false {
-                    self.request(.claude, manual: true)
-                }
+                await self.updateClaudeDesktop(ticket: ticket, missing: .expired)
             }
         }
     }

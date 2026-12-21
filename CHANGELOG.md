@@ -2,6 +2,10 @@
 
 [Downloads](https://github.com/sunfhs/Codot/releases) · [中文说明](docs/README.md) · [English](README.md) · [日本語](README.ja.md)
 
+## [macOS 2.0.6](https://github.com/sunfhs/Codot/tree/macos-v2.0.6)
+
+- Read Claude Code’s built-in `/usage` in safe mode when Keychain access fails or authorization expires. Keep a fresh reading through background permission checks. [Setup and limitations](docs/implementation.md)
+
 ## [Codot 2.0](https://github.com/sunfhs/Codot/releases/tag/v2.0.3) · Windows 2.0.3 and macOS 2.0.5
 
 The [side-by-side screenshots](docs/design.md) show macOS 2.0.5 and Windows 2.0.3.
